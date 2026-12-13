@@ -1,0 +1,19 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local export archives & raw source asset caches
+exports/
+assets/
+
+# Environment & secrets
+.env
+.env.*
+
+# Logs & OS clutter
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

@@ -1,0 +1,1000 @@
+import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { loadingTracker, onThreeProgress } from '../loadingProgress';
+import { getVolumetricCloudAtlas } from './cloudNoise';
+
+export type WeatherPresetId = 'brume' | 'nordic' | 'soleil' | 'coup_de_vent';
+
+export type SkyCloudPresetId =
+  | 'clear'
+  | 'cirrus'
+  | 'cirrocumulus'
+  | 'cumulus'
+  | 'stratocumulus'
+  | 'stratus'
+  | 'cumulonimbus';
+
+export interface SkyCloudPreset {
+  id: SkyCloudPresetId;
+  labelFr: string;
+  labelEn: string;
+  icon: string;
+  cloudCover: number;
+  lowCoverage: number;
+  lowDensity: number;
+  highCoverage: number;
+  /** 0 = wispy cirrus filaments, 1 = rippled cellular cirrocumulus ("moutons") */
+  highStyle: number;
+  /** 0 = flat-base puffy Cumulus, 1 = rolling Stratocumulus/Stratus, 2 = towering Cumulonimbus anvil */
+  cloudShape: number;
+  altBot: number;
+  altTop: number;
+  aerosol: number;
+  storminess: number;
+  fogMult: number;
+}
+
+/**
+ * 7 distinct meteorological cloud genera rendered by the 3D Perlin-Worley volumetric raymarcher
+ * + high-altitude cirrus/cirrocumulus deck.
+ */
+export const SKY_CLOUD_PRESETS: Record<SkyCloudPresetId, SkyCloudPreset> = {
+  clear: {
+    id: 'clear',
+    labelFr: 'Clair',
+    labelEn: 'Clear',
+    icon: '☀',
+    cloudCover: 0.08,
+    lowCoverage: 0.05,
+    lowDensity: 0.75,
+    highCoverage: 0.14,
+    highStyle: 0.0,
+    cloudShape: 0.0,
+    altBot: 1400,
+    altTop: 3400,
+    aerosol: 0.06,
+    storminess: 0.0,
+    fogMult: 0.65,
+  },
+  cirrus: {
+    id: 'cirrus',
+    labelFr: 'Cirrus',
+    labelEn: 'Cirrus',
+    icon: '〰',
+    cloudCover: 0.34,
+    lowCoverage: 0.08,
+    lowDensity: 0.75,
+    highCoverage: 0.84,
+    highStyle: 0.0,
+    cloudShape: 0.0,
+    altBot: 1500,
+    altTop: 3400,
+    aerosol: 0.14,
+    storminess: 0.0,
+    fogMult: 0.75,
+  },
+  cirrocumulus: {
+    id: 'cirrocumulus',
+    labelFr: 'Moutons',
+    labelEn: 'Mackerel',
+    icon: '🐑',
+    cloudCover: 0.56,
+    lowCoverage: 0.14,
+    lowDensity: 0.85,
+    highCoverage: 0.94,
+    highStyle: 1.0,
+    cloudShape: 0.0,
+    altBot: 1500,
+    altTop: 3500,
+    aerosol: 0.18,
+    storminess: 0.02,
+    fogMult: 0.82,
+  },
+  cumulus: {
+    id: 'cumulus',
+    labelFr: 'Cumulus',
+    labelEn: 'Cumulus',
+    icon: '⛅',
+    cloudCover: 0.46,
+    lowCoverage: 0.50,
+    lowDensity: 1.15,
+    highCoverage: 0.12,
+    highStyle: 0.0,
+    cloudShape: 0.0,
+    altBot: 1150,
+    altTop: 4200,
+    aerosol: 0.12,
+    storminess: 0.0,
+    fogMult: 0.80,
+  },
+  stratocumulus: {
+    id: 'stratocumulus',
+    labelFr: 'Stratocum.',
+    labelEn: 'Stratocum.',
+    icon: '☁',
+    cloudCover: 0.74,
+    lowCoverage: 0.74,
+    lowDensity: 1.18,
+    highCoverage: 0.25,
+    highStyle: 0.4,
+    cloudShape: 1.0,
+    altBot: 1050,
+    altTop: 2900,
+    aerosol: 0.34,
+    storminess: 0.28,
+    fogMult: 1.12,
+  },
+  stratus: {
+    id: 'stratus',
+    labelFr: 'Stratus',
+    labelEn: 'Stratus',
+    icon: '🌫',
+    cloudCover: 0.86,
+    lowCoverage: 0.86,
+    lowDensity: 0.72,
+    highCoverage: 0.35,
+    highStyle: 0.0,
+    cloudShape: 1.0,
+    altBot: 750,
+    altTop: 2100,
+    aerosol: 0.92,
+    storminess: 0.14,
+    fogMult: 1.95,
+  },
+  cumulonimbus: {
+    id: 'cumulonimbus',
+    labelFr: 'Cumulonimb.',
+    labelEn: 'Storm Cb',
+    icon: '⛈',
+    cloudCover: 0.88,
+    lowCoverage: 0.84,
+    lowDensity: 1.48,
+    highCoverage: 0.45,
+    highStyle: 0.2,
+    cloudShape: 2.0,
+    altBot: 950,
+    altTop: 8800,
+    aerosol: 0.58,
+    storminess: 0.96,
+    fogMult: 1.50,
+  },
+};
+
+export interface WeatherPreset {
+  id: WeatherPresetId;
+  label: string;
+  labelEn: string;
+  windSpeedKts: number;
+  windDirDeg: number; // Meteorological "coming FROM" (0 = N, 90 = E, 180 = S, 270 = W)
+  gustiness: number;
+  sunElevationDeg: number;
+  sunAzimuthDeg: number;
+  sunColor: number;
+  sunIntensity: number;
+  ambientSky: number;
+  ambientGround: number;
+  ambientIntensity: number;
+  skyHorizon: number;
+  skyZenith: number;
+  cloudCover: number;
+  fogColor: number;
+  fogDensity: number;
+}
+
+export const WEATHER_PRESETS: Record<WeatherPresetId, WeatherPreset & { defaultTimeOfDay: number }> = {
+  nordic: {
+    id: 'nordic',
+    label: 'Éclaircie Nordique',
+    labelEn: 'Bright Clearing',
+    windSpeedKts: 15,
+    windDirDeg: 245, // WSW fresh breeze across the channel
+    gustiness: 0.18,
+    sunElevationDeg: 24,
+    sunAzimuthDeg: 210,
+    sunColor: 0xfff2da,
+    sunIntensity: 2.65,
+    ambientSky: 0xbad2e8,
+    ambientGround: 0x3b4a42,
+    ambientIntensity: 1.25,
+    skyHorizon: 0xa2b8ca,
+    skyZenith: 0x3d668f,
+    cloudCover: 0.38,
+    fogColor: 0xa2b8ca,
+    fogDensity: 0.00018,
+    defaultTimeOfDay: 14.0,
+  },
+  brume: {
+    id: 'brume',
+    label: 'Brume d’Écosse',
+    labelEn: 'Sea Mist',
+    windSpeedKts: 10,
+    windDirDeg: 280,
+    gustiness: 0.12,
+    sunElevationDeg: 16,
+    sunAzimuthDeg: 185,
+    sunColor: 0xe6eaf0,
+    sunIntensity: 1.4,
+    ambientSky: 0xaab7c2,
+    ambientGround: 0x2a3338,
+    ambientIntensity: 1.25,
+    skyHorizon: 0xaab7c2,
+    skyZenith: 0x677a8a,
+    cloudCover: 0.78,
+    fogColor: 0xaab7c2,
+    fogDensity: 0.00038,
+    defaultTimeOfDay: 10.5,
+  },
+  soleil: {
+    id: 'soleil',
+    label: 'Soleil Rasant',
+    labelEn: 'Low Sun',
+    windSpeedKts: 12,
+    windDirDeg: 225,
+    gustiness: 0.14,
+    sunElevationDeg: 9.5,
+    sunAzimuthDeg: 245,
+    sunColor: 0xffcf94,
+    sunIntensity: 2.95,
+    ambientSky: 0xa5b6ce,
+    ambientGround: 0x3e352e,
+    ambientIntensity: 1.12,
+    skyHorizon: 0xc9a993,
+    skyZenith: 0x324b6e,
+    cloudCover: 0.28,
+    fogColor: 0xbfa498,
+    fogDensity: 0.00020,
+    defaultTimeOfDay: 19.5,
+  },
+  coup_de_vent: {
+    id: 'coup_de_vent',
+    label: 'Coup de Vent',
+    labelEn: 'Gale Force',
+    windSpeedKts: 30,
+    windDirDeg: 260,
+    gustiness: 0.42,
+    sunElevationDeg: 18,
+    sunAzimuthDeg: 200,
+    sunColor: 0xdce4ed,
+    sunIntensity: 1.75,
+    ambientSky: 0x7e92a3,
+    ambientGround: 0x1e282d,
+    ambientIntensity: 1.15,
+    skyHorizon: 0x7c8d9b,
+    skyZenith: 0x3a4c5e,
+    cloudCover: 0.88,
+    fogColor: 0x7c8d9b,
+    fogDensity: 0.00032,
+    defaultTimeOfDay: 16.5,
+  },
+};
+
+export class SkyAtmosphere {
+  public readonly dome: THREE.Mesh;
+  public readonly sunLight: THREE.DirectionalLight;
+  public readonly hemiLight: THREE.HemisphereLight;
+  public readonly fog: THREE.FogExp2;
+
+  public readonly sunDir = new THREE.Vector3();
+  public readonly moonDir = new THREE.Vector3();
+  public readonly sunColor = new THREE.Color();
+  public readonly skyHorizon = new THREE.Color();
+  public readonly skyZenith = new THREE.Color();
+  public readonly fogColor = new THREE.Color();
+  public fogDensity = 0.00018;
+  public timeOfDayHours = 14.0;
+  private liveSunElevDeg: number | null = null;
+  private liveSunAzDeg: number | null = null;
+  public cloudCoverValue = 0.46;
+  public skyCloudPresetId: SkyCloudPresetId = 'cumulus';
+  private lowCloudCoverage = 0.50;
+  private lowCloudDensity = 1.15;
+  private highCloudCoverage = 0.12;
+  private highCloudStyle = 0.0;
+  private cloudShape = 0.0;
+  private cloudAltBot = 1150;
+  private cloudAltTop = 4200;
+  private cloudSteps = 14;
+  private aerosolDensity = 0.12;
+  private storminess = 0.0;
+  private skyFogMult = 0.80;
+  public daylightFactor = 1.0;
+  public nightFactor = 0.0;
+  public twilightFactor = 0.0;
+  private basePresetFog = 0.00018;
+  private fogScale = 1.0;
+  private readonly material: THREE.ShaderMaterial;
+  private readonly scene: THREE.Scene;
+  private readonly hdriCache = new Map<WeatherPresetId, { pmrem: THREE.Texture; equirect: THREE.DataTexture }>();
+  private pmremGen: THREE.PMREMGenerator | null = null;
+  private activeHdrId: WeatherPresetId | null = null;
+  public currentEquirectTexture: THREE.DataTexture | null = null;
+  private readonly _worldUp = new THREE.Vector3(0, 1, 0);
+  private readonly _lightRight = new THREE.Vector3();
+  private readonly _lightUp = new THREE.Vector3();
+  private readonly _snappedTarget = new THREE.Vector3();
+  private readonly _shadowFocus = new THREE.Vector3();
+  private readonly _lightDir = new THREE.Vector3();
+  private readonly shadowFrustumHalf = 28;
+
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
+    this.sunLight = new THREE.DirectionalLight(0xfff0d4, 2.85);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 180;
+    const d = this.shadowFrustumHalf;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.00015;
+    this.sunLight.shadow.normalBias = 0.018;
+    scene.add(this.sunLight);
+    scene.add(this.sunLight.target);
+
+    this.hemiLight = new THREE.HemisphereLight(0x9cb9d4, 0x111d26, 0.44);
+    scene.add(this.hemiLight);
+
+    this.fog = new THREE.FogExp2(0x9ab0c2, 0.00022);
+    scene.fog = this.fog;
+
+    this.material = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uCloudTex: { value: getVolumetricCloudAtlas() },
+        uSunDir: { value: new THREE.Vector3(0.4, 0.35, -0.85).normalize() },
+        uMoonDir: { value: new THREE.Vector3(-0.48, 0.54, 0.69).normalize() },
+        uSunColor: { value: new THREE.Color(0xfff0d4) },
+        uSkyHorizon: { value: new THREE.Color(0x9ab0c2) },
+        uSkyZenith: { value: new THREE.Color(0x3b6085) },
+        uCloudCover: { value: 0.46 },
+        uLowCloud: { value: 0.50 },
+        uCloudDensity: { value: 1.15 },
+        uHighCloud: { value: 0.12 },
+        uHighStyle: { value: 0.0 },
+        uCloudShape: { value: 0.0 },
+        uCloudAltBot: { value: 1150.0 },
+        uCloudAltTop: { value: 4200.0 },
+        uCloudSteps: { value: 14.0 },
+        uAerosol: { value: 0.12 },
+        uStorminess: { value: 0.0 },
+        uNightFactor: { value: 0.0 },
+        uTwilight: { value: 0.0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vLocalDir;
+        void main() {
+          vLocalDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform sampler2D uCloudTex;
+        uniform vec3 uSunDir;
+        uniform vec3 uMoonDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uSkyHorizon;
+        uniform vec3 uSkyZenith;
+        uniform float uCloudCover;
+        uniform float uLowCloud;
+        uniform float uCloudDensity;
+        uniform float uHighCloud;
+        uniform float uHighStyle;
+        uniform float uCloudShape;
+        uniform float uCloudAltBot;
+        uniform float uCloudAltTop;
+        uniform float uCloudSteps;
+        uniform float uAerosol;
+        uniform float uStorminess;
+        uniform float uNightFactor;
+        uniform float uTwilight;
+
+        varying vec3 vLocalDir;
+
+        const float EARTH_R = 6371000.0;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float hash3(vec3 p) {
+          return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453123);
+        }
+
+        float noise2(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float fbm3(vec2 p) {
+          float v = 0.0;
+          float a = 0.52;
+          mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+          for (int i = 0; i < 3; i++) {
+            v += a * noise2(p);
+            p = rot * p * 2.08 + vec2(19.3, 7.1);
+            a *= 0.48;
+          }
+          return v;
+        }
+
+        // Seamless 2-tap trilinear lookup into our 32x32x32 Perlin-Worley 2D-packed 3D atlas (8x4 tiles)
+        vec4 sampleCloud3D(vec3 p) {
+          vec3 f = fract(p);
+          float zf = f.z * 32.0;
+          float z0 = floor(zf);
+          float z1 = mod(z0 + 1.0, 32.0);
+          float fracZ = zf - z0;
+          vec2 uvInTile = (f.xy * 31.0 + 0.5) / 32.0;
+          vec2 tile0 = vec2(mod(z0, 8.0), floor(z0 / 8.0));
+          vec2 tile1 = vec2(mod(z1, 8.0), floor(z1 / 8.0));
+          vec2 uv0 = (tile0 + uvInTile) / vec2(8.0, 4.0);
+          vec2 uv1 = (tile1 + uvInTile) / vec2(8.0, 4.0);
+          return mix(texture2D(uCloudTex, uv0), texture2D(uCloudTex, uv1), fracZ);
+        }
+
+        float raySphereDist(float dirY, float alt) {
+          float b = EARTH_R * dirY;
+          return -b + sqrt(b * b + 2.0 * EARTH_R * alt + alt * alt);
+        }
+
+        // Dual-lobe Henyey-Greenstein phase function (silver lining forward + soft back-scatter)
+        float hgPhase(float cosTheta, float g) {
+          float g2 = g * g;
+          return (1.0 - g2) / (4.0 * 3.14159265 * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
+        }
+
+        // 3D volumetric cloud density at world position p (meters) and normalized altitude h in [0,1]
+        float evalCloudDensity(vec3 p, float h, vec2 windDrift) {
+          if (h <= 0.001 || h >= 0.999) return 0.0;
+
+          // Macro non-repeating weather clusters so clouds form natural irregular groups
+          vec3 macroCoord = vec3(p.xz * 0.000072 + windDrift * 0.25, 0.22);
+          float macro = sampleCloud3D(macroCoord).a;
+          float macro2 = sampleCloud3D(vec3(p.xz * 0.000031 - windDrift * 0.14, 0.67)).a;
+          float weather = macro * 0.62 + macro2 * 0.38;
+
+          // Height-gradient sculpting per meteorological genus (Andrew Schneider / Nubis)
+          float heightGrad;
+          if (uCloudShape < 0.5) {
+            // CUMULUS: crisp flat horizontal base (0.0..0.14), billowy cauliflower dome tapering by 0.92
+            float bot = smoothstep(0.0, 0.14, h);
+            float top = 1.0 - smoothstep(0.45 + 0.35 * weather, 0.96, h);
+            heightGrad = bot * top;
+          } else if (uCloudShape < 1.5) {
+            // STRATOCUMULUS / STRATUS: broad rolling low-to-mid sheet
+            float bot = smoothstep(0.0, 0.12, h);
+            float top = 1.0 - smoothstep(0.42, 0.88, h);
+            heightGrad = bot * top;
+          } else {
+            // CUMULONIMBUS (Cb): flat pitch-dark base -> towering convective column -> spreading anvil cap!
+            float bot = smoothstep(0.0, 0.09, h);
+            float tower = (1.0 - smoothstep(0.58, 0.86, h)) * smoothstep(0.32, 0.66, weather);
+            float anvil = smoothstep(0.66, 0.82, h) * (1.0 - smoothstep(0.86, 1.0, h)) * smoothstep(0.24, 0.58, weather);
+            heightGrad = bot * max(tower, anvil * 1.15);
+          }
+          if (heightGrad <= 0.005) return 0.0;
+
+          // 3D Perlin-Worley cauliflower body
+          float scale = (uCloudShape > 1.5) ? 0.00014 : 0.00022;
+          vec3 uvw = vec3(p.xz * scale + windDrift, h * 0.78);
+          vec4 pw = sampleCloud3D(uvw);
+
+          // Combine macro weather mask with 3D Perlin-Worley billow
+          float baseShape = pw.r * 0.68 + weather * 0.52;
+          float thresh = mix(0.92, 0.34, uLowCloud);
+          float d = clamp((baseShape * heightGrad - thresh * 0.68) / max(0.08, 1.0 - thresh * 0.68), 0.0, 1.0);
+          if (d <= 0.002) return 0.0;
+
+          // Worley high-frequency cauliflower erosion (stronger on Cumulus & Cb, softer on Stratus)
+          float erodeStrength = (uCloudShape > 0.5 && uCloudShape < 1.5) ? 0.26 : 0.44;
+          float detail = pw.g * 0.65 + pw.b * 0.35;
+          float eroded = clamp((d - (1.0 - detail) * erodeStrength * (1.0 - d * 0.55)) / max(0.12, 1.0 - erodeStrength * 0.4), 0.0, 1.0);
+          return eroded * uCloudDensity;
+        }
+
+        void main() {
+          vec3 dir = normalize(vLocalDir);
+          float elev = max(dir.y, 0.0);
+
+          // Deep atmospheric sky dome gradient
+          vec3 horizCol = mix(uSkyHorizon, mix(uSkyHorizon, vec3(0.74, 0.78, 0.82), 0.35), uAerosol * (1.0 - uNightFactor));
+          vec3 col = mix(horizCol, uSkyZenith, pow(elev, mix(0.54, 0.72, uAerosol)));
+
+          // Golden-hour horizon glow + solar aureole
+          float sunDot = max(dot(dir, uSunDir), 0.0);
+          float sunVis = smoothstep(-0.08, 0.14, uSunDir.y);
+          float sunClear = 1.0 - smoothstep(0.28, 0.94, uCloudCover) * 0.88;
+          col += vec3(0.94, 0.36, 0.14) * pow(sunDot, 3.4) * uTwilight * (1.0 - elev * 0.62) * 0.74 * (0.28 + 0.72 * sunClear);
+          col += uSunColor * pow(sunDot, 5.0) * (0.16 + 0.14 * uAerosol) * sunVis * sunClear;
+          col += uSunColor * pow(sunDot, 22.0) * 0.24 * sunVis * sunClear;
+          col += uSunColor * pow(sunDot, 380.0) * 1.65 * smoothstep(-0.02, 0.08, uSunDir.y) * sunClear;
+
+          // Crisp full Moon & silver halo at night
+          float moonDot = max(dot(dir, uMoonDir), 0.0);
+          col += vec3(0.45, 0.58, 0.78) * pow(moonDot, 16.0) * uNightFactor * 0.24;
+          col += vec3(0.94, 0.96, 1.00) * pow(moonDot, 760.0) * uNightFactor * 1.45;
+
+          if (dir.y > 0.012) {
+            // Starfield at night
+            if (uNightFactor > 0.02) {
+              vec3 starCell = floor(dir * 290.0);
+              float sRnd = hash3(starCell);
+              if (sRnd > 0.992) {
+                vec3 cellCenter = normalize(starCell + 0.5);
+                float angular = length(dir - cellCenter) * 290.0;
+                float starCore = exp(-angular * angular * 9.0);
+                float twinkle = 0.72 + 0.28 * sin(uTime * 2.4 + sRnd * 90.0);
+                col += vec3(0.86, 0.92, 1.0) * starCore * twinkle * uNightFactor * smoothstep(0.02, 0.28, dir.y) * 1.15;
+              }
+            }
+
+            float horizonFade = smoothstep(0.012, 0.13, dir.y);
+
+            // UPPER LAYER: Cirrus (curved ice filaments) OR Cirrocumulus ("moutons" rippled cellular sky)
+            if (uHighCloud > 0.02) {
+              vec2 hiUv = dir.xz / (dir.y + 0.21) * 1.55 + vec2(uTime * 0.004, uTime * 0.0015);
+              float warp = fbm3(hiUv * 0.58);
+              float hiDensity = 0.0;
+              float hiShade = 0.75;
+
+              if (uHighStyle < 0.5) {
+                // CIRRUS: delicate curved mare's-tail ice filaments swept by upper jet stream
+                vec2 cUv = hiUv * vec2(0.55, 2.75) + vec2(warp * 1.35, -warp * 0.45);
+                float f1 = fbm3(cUv);
+                float f2 = fbm3(cUv * 2.2 + vec2(warp * 0.8, 0.0));
+                float streaks = smoothstep(mix(0.68, 0.30, uHighCloud), 0.86, f1 * 0.72 + f2 * 0.34);
+                float patchM = smoothstep(0.24, 0.72, fbm3(hiUv * 0.38 + vec2(2.3, 4.1)));
+                hiDensity = streaks * patchM;
+                hiShade = 0.65 + 0.35 * f2;
+              } else {
+                // CIRROCUMULUS / ALTOCUMULUS ("moutons"): rippled parallel wavelets of fluffy cellular tufts
+                float ripple = 0.5 + 0.5 * sin(hiUv.x * 8.2 + hiUv.y * 2.6 + warp * 5.2);
+                vec4 cell = sampleCloud3D(vec3(hiUv * 0.48 + vec2(warp * 0.22, -warp * 0.15), 0.35));
+                float patchM = smoothstep(mix(0.56, 0.14, uHighCloud), mix(0.80, 0.48, uHighCloud), fbm3(hiUv * 0.42 + vec2(3.1, 1.7)));
+                hiDensity = smoothstep(0.30, 0.74, ripple * 0.46 + cell.g * 0.66) * patchM;
+                hiShade = smoothstep(0.22, 0.86, cell.r);
+              }
+
+              float hiAlpha = clamp(hiDensity * uHighCloud * 0.88, 0.0, 0.86) * horizonFade;
+              vec3 hiTop = mix(vec3(0.96, 0.98, 1.00), vec3(0.54, 0.59, 0.67), uStorminess * 0.72);
+              hiTop = mix(hiTop, uSunColor * 1.06, 0.28 * pow(sunDot, 2.0) + uTwilight * 0.78);
+              vec3 hiBot = mix(vec3(0.58, 0.67, 0.80), vec3(0.20, 0.24, 0.32), uStorminess * 0.82);
+              vec3 hiDay = mix(hiBot, hiTop, hiShade);
+              vec3 hiNight = vec3(0.13, 0.18, 0.26);
+              col = mix(col, mix(hiNight, hiDay, 1.0 - uNightFactor), hiAlpha);
+            }
+
+            // LOWER/MAIN LAYER: True 3D Volumetric Perlin-Worley Raymarched Clouds!
+            if (uLowCloud > 0.02) {
+              float tStart = raySphereDist(dir.y, uCloudAltBot);
+              float tEnd = raySphereDist(dir.y, uCloudAltTop);
+              float maxDist = (uCloudShape > 1.5) ? 42000.0 : 28000.0;
+              tEnd = min(tEnd, tStart + maxDist);
+              float marchSpan = max(tEnd - tStart, 1.0);
+
+              int steps = int(uCloudSteps);
+              float stepLen = marchSpan / max(uCloudSteps, 1.0);
+
+              // Interleaved Gradient Noise dithering eliminates any banding with 8-14 steps
+              float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+              float t = tStart + ign * stepLen;
+
+              vec2 windDrift = vec2(uTime * 0.0028, uTime * 0.0012);
+              float phase = mix(hgPhase(sunDot, 0.62), hgPhase(sunDot, -0.22), 0.30) * 3.8 + 0.55;
+              float altSpan = max(uCloudAltTop - uCloudAltBot, 500.0);
+
+              // Sunlit top color vs cool flat-base ambient shadow color
+              vec3 sunLitCol = mix(vec3(1.00, 0.99, 0.98), vec3(0.30, 0.34, 0.42), uStorminess * 0.85);
+              sunLitCol = mix(sunLitCol, uSunColor * 1.15, (0.34 * sunVis + uTwilight * 0.78) * (1.0 - uStorminess * 0.55));
+              vec3 ambTopCol = mix(vec3(0.72, 0.80, 0.90), vec3(0.18, 0.22, 0.29), uStorminess * 0.85);
+              vec3 ambBotCol = mix(vec3(0.32, 0.39, 0.49), vec3(0.035, 0.048, 0.075), uStorminess * 0.95);
+              vec3 nightLitCol = vec3(0.14, 0.19, 0.28) + vec3(0.12, 0.15, 0.22) * pow(moonDot, 4.0);
+              vec3 nightAmbCol = vec3(0.025, 0.038, 0.068);
+
+              float transmittance = 1.0;
+              vec3 accumLight = vec3(0.0);
+              float sunStep1 = altSpan * 0.16;
+              float sunStep2 = altSpan * 0.40;
+              float sigma = (uCloudShape > 1.5) ? 0.00052 : 0.00068;
+
+              for (int i = 0; i < 16; i++) {
+                if (i >= steps || transmittance < 0.025) break;
+                vec3 pos = dir * t;
+                float rDist = length(vec3(pos.x, pos.y + EARTH_R, pos.z)) - EARTH_R;
+                float h = (rDist - uCloudAltBot) / altSpan;
+
+                float dens = evalCloudDensity(pos, h, windDrift);
+                if (dens > 0.008) {
+                  // 2-tap Beer-Lambert sun self-shadowing (only evaluated inside actual clouds!)
+                  vec3 pSun1 = pos + uSunDir * sunStep1;
+                  float h1 = (length(vec3(pSun1.x, pSun1.y + EARTH_R, pSun1.z)) - EARTH_R - uCloudAltBot) / altSpan;
+                  vec3 pSun2 = pos + uSunDir * sunStep2;
+                  float h2 = (length(vec3(pSun2.x, pSun2.y + EARTH_R, pSun2.z)) - EARTH_R - uCloudAltBot) / altSpan;
+
+                  float sunOpt = evalCloudDensity(pSun1, h1, windDrift) * 0.55 + evalCloudDensity(pSun2, h2, windDrift) * 0.95;
+                  float beer = exp(-sunOpt * (1.85 + 1.35 * uStorminess));
+                  float powder = 1.0 - exp(-sunOpt * 2.4);
+                  float direct = mix(beer, beer * powder * 2.1, 0.34) * phase * sunVis;
+
+                  // Height-dependent ambient: flat cloud bottoms stay cool grey-blue / dark storm charcoal; tops shine crisp white!
+                  vec3 ambDay = mix(ambBotCol, ambTopCol, smoothstep(0.04, 0.72, h));
+                  vec3 dayScatter = ambDay * (0.58 - 0.20 * uStorminess) + sunLitCol * direct * (0.95 - 0.35 * uStorminess);
+                  vec3 nightScatter = mix(nightAmbCol, nightLitCol, smoothstep(0.08, 0.80, h));
+                  vec3 scatterCol = mix(nightScatter, dayScatter, 1.0 - uNightFactor);
+
+                  // Intra-cloud sheet lightning illuminating Cumulonimbus bellies
+                  if (uStorminess > 0.55 && h < 0.55) {
+                    float az = atan(dir.x, dir.z);
+                    float flashT = uTime * 0.22;
+                    float fc = fract(flashT);
+                    float flashDouble =
+                      smoothstep(0.90, 0.925, fc) * (1.0 - smoothstep(0.925, 0.945, fc)) +
+                      smoothstep(0.955, 0.972, fc) * (1.0 - smoothstep(0.972, 0.992, fc)) * 0.75;
+                    float flashAz = hash(vec2(floor(flashT), 7.3)) * 6.28318 - 3.14159;
+                    float dAz = abs(atan(sin(az - flashAz), cos(az - flashAz)));
+                    float flashSpot = exp(-dAz * dAz * 7.5);
+                    scatterCol += vec3(0.74, 0.86, 1.0) * flashDouble * flashSpot * uStorminess * 2.2;
+                  }
+
+                  float stepTrans = exp(-dens * stepLen * sigma);
+                  accumLight += transmittance * scatterCol * (1.0 - stepTrans);
+                  transmittance *= stepTrans;
+                }
+                t += stepLen;
+              }
+
+              // Aerial perspective fade at extreme horizon distance so distant clouds melt naturally into horizon mist
+              float cloudAlpha = (1.0 - transmittance) * horizonFade;
+              vec3 cloudFinal = accumLight / max(1.0 - transmittance, 0.001);
+              float distAerial = smoothstep(0.012, 0.16, dir.y);
+              cloudFinal = mix(horizCol, cloudFinal, 0.35 + 0.65 * distAerial);
+              col = mix(col, cloudFinal, cloudAlpha);
+
+              // Heavy dark rain-curtain shafts (virga) hanging from Cumulonimbus base down to the sea
+              if (uStorminess > 0.45) {
+                float cbStr = smoothstep(0.45, 0.95, uStorminess);
+                float az = atan(dir.x, dir.z);
+                float virgaBand = (1.0 - smoothstep(0.012, 0.18, elev)) * smoothstep(0.0, 0.032, elev);
+                float virgaNoise = fbm3(vec2(az * 5.2 + uTime * 0.014, elev * 2.0));
+                float virga = smoothstep(0.36, 0.74, virgaNoise) * virgaBand * cbStr * 0.72;
+                vec3 virgaCol = mix(vec3(0.03, 0.04, 0.06), vec3(0.11, 0.14, 0.18), 1.0 - uNightFactor);
+                col = mix(col, virgaCol, virga);
+              }
+            }
+          }
+
+          // Horizon aerosol mist blend so distant sea melts smoothly into sky
+          float mistHeight = mix(0.068, 0.15, uAerosol);
+          float mist = 1.0 - smoothstep(0.0, mistHeight, abs(dir.y));
+          col = mix(col, horizCol, mist * mix(0.70, 0.94, uAerosol));
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+
+    const geom = new THREE.SphereGeometry(42000, 48, 32);
+    this.dome = new THREE.Mesh(geom, this.material);
+    this.dome.frustumCulled = false;
+    scene.add(this.dome);
+
+    this.applyPreset(WEATHER_PRESETS.nordic);
+  }
+
+  public async loadPresetHDRI(renderer: THREE.WebGLRenderer, id: WeatherPresetId): Promise<THREE.DataTexture | null> {
+    this.activeHdrId = id;
+    let cached = this.hdriCache.get(id);
+    if (!cached) {
+      if (!this.pmremGen) {
+        this.pmremGen = new THREE.PMREMGenerator(renderer);
+        this.pmremGen.compileEquirectangularShader();
+      }
+      const loader = new RGBELoader();
+      loader.setDataType(THREE.HalfFloatType);
+      const url = `./hdri/${id}.hdr`;
+      const hdrTex = await loader.loadAsync(url, onThreeProgress(url));
+      loadingTracker.markDone(url);
+      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+      hdrTex.minFilter = THREE.LinearFilter;
+      hdrTex.magFilter = THREE.LinearFilter;
+      hdrTex.needsUpdate = true;
+
+      const pmremRT = this.pmremGen.fromEquirectangular(hdrTex);
+      cached = { pmrem: pmremRT.texture, equirect: hdrTex };
+      this.hdriCache.set(id, cached);
+    }
+
+    if (this.activeHdrId !== id) return this.currentEquirectTexture;
+    this.scene.environment = cached.pmrem;
+    // Keep live procedural sky dome visible so time-of-day & cloud sliders respond immediately!
+    this.scene.background = null;
+    this.dome.visible = true;
+    this.updateSceneEnvIntensity();
+    this.currentEquirectTexture = cached.equirect;
+    return cached.equirect;
+  }
+
+  private updateSceneEnvIntensity() {
+    const clearMod = (1.0 - 0.52 * this.cloudCoverValue) * (1.0 - 0.58 * this.storminess);
+    const twiDim = 1.0 - this.twilightFactor * 0.55;
+    (this.scene as unknown as { environmentIntensity?: number }).environmentIntensity =
+      (0.04 + 0.26 * this.daylightFactor * twiDim) * clearMod;
+  }
+
+  public setTimeOfDay(hours: number) {
+    this.liveSunElevDeg = null;
+    this.liveSunAzDeg = null;
+    this.timeOfDayHours = ((hours % 24) + 24) % 24;
+    this.recomputeAtmosphere();
+  }
+
+  public setLiveSolarAngles(elevationDeg: number, azimuthDeg: number, localHours: number) {
+    this.liveSunElevDeg = elevationDeg;
+    this.liveSunAzDeg = azimuthDeg;
+    this.timeOfDayHours = ((localHours % 24) + 24) % 24;
+    this.recomputeAtmosphere();
+  }
+
+  public clearLiveSolarAngles() {
+    this.liveSunElevDeg = null;
+    this.liveSunAzDeg = null;
+  }
+
+  public applyLiveCloudLayers(
+    presetId: SkyCloudPresetId,
+    cloudCover: number,
+    lowCoverage: number,
+    highCoverage: number,
+    aerosol: number,
+    storminess: number
+  ) {
+    const p = SKY_CLOUD_PRESETS[presetId] ?? SKY_CLOUD_PRESETS.cumulus;
+    this.skyCloudPresetId = presetId;
+    this.cloudCoverValue = Math.max(0, Math.min(1, cloudCover));
+    this.lowCloudCoverage = Math.max(0, Math.min(1, lowCoverage));
+    this.lowCloudDensity = p.lowDensity;
+    this.highCloudCoverage = Math.max(0, Math.min(1, highCoverage));
+    this.highCloudStyle = p.highStyle;
+    this.cloudShape = p.cloudShape;
+    this.cloudAltBot = p.altBot;
+    this.cloudAltTop = p.altTop;
+    this.aerosolDensity = Math.max(0, Math.min(1, aerosol));
+    this.storminess = Math.max(0, Math.min(1, storminess));
+    this.skyFogMult = p.fogMult;
+    this.recomputeAtmosphere();
+  }
+
+  public setCloudCover(cover: number) {
+    this.cloudCoverValue = Math.max(0, Math.min(1, cover));
+    this.lowCloudCoverage = this.cloudCoverValue;
+    this.highCloudCoverage = Math.min(0.85, this.cloudCoverValue * 0.52 + 0.08);
+    this.recomputeAtmosphere();
+  }
+
+  public applySkyCloudPreset(id: SkyCloudPresetId) {
+    const p = SKY_CLOUD_PRESETS[id];
+    if (!p) return;
+    this.skyCloudPresetId = id;
+    this.cloudCoverValue = p.cloudCover;
+    this.lowCloudCoverage = p.lowCoverage;
+    this.lowCloudDensity = p.lowDensity;
+    this.highCloudCoverage = p.highCoverage;
+    this.highCloudStyle = p.highStyle;
+    this.cloudShape = p.cloudShape;
+    this.cloudAltBot = p.altBot;
+    this.cloudAltTop = p.altTop;
+    this.aerosolDensity = p.aerosol;
+    this.storminess = p.storminess;
+    this.skyFogMult = p.fogMult;
+    this.recomputeAtmosphere();
+  }
+
+  public setCloudQualitySteps(steps: number) {
+    this.cloudSteps = Math.max(4, Math.min(16, Math.round(steps)));
+    this.material.uniforms.uCloudSteps.value = this.cloudSteps;
+  }
+
+  public applyPreset(preset: WeatherPreset & { defaultTimeOfDay?: number }, renderer?: THREE.WebGLRenderer) {
+    if (renderer) {
+      void this.loadPresetHDRI(renderer, preset.id);
+    }
+    this.basePresetFog = preset.fogDensity;
+    if (typeof preset.defaultTimeOfDay === 'number') {
+      this.timeOfDayHours = preset.defaultTimeOfDay;
+    }
+    const mapSky: Record<WeatherPresetId, SkyCloudPresetId> = {
+      nordic: 'cumulus',
+      brume: 'stratus',
+      soleil: 'cirrus',
+      coup_de_vent: 'cumulonimbus',
+    };
+    this.applySkyCloudPreset(mapSky[preset.id] ?? 'cumulus');
+  }
+
+  private recomputeAtmosphere() {
+    const h = this.timeOfDayHours;
+    const cc = this.cloudCoverValue;
+
+    // Real astronomical NOAA sun angles when Live Weather is active; otherwise smooth seasonal solar arc
+    const sunElevDeg =
+      this.liveSunElevDeg !== null
+        ? this.liveSunElevDeg
+        : -32 + 86 * 0.5 * (1 - Math.cos(((h - 1.0) / 24) * Math.PI * 2));
+    const sunAzDeg =
+      this.liveSunAzDeg !== null
+        ? this.liveSunAzDeg
+        : 80 + ((THREE.MathUtils.clamp(h, 4, 21) - 4) / 17) * 200;
+
+    const elRad = THREE.MathUtils.degToRad(sunElevDeg);
+    const azRad = THREE.MathUtils.degToRad(sunAzDeg);
+    this.sunDir.set(
+      Math.cos(elRad) * Math.sin(azRad),
+      Math.sin(elRad),
+      -Math.cos(elRad) * Math.cos(azRad)
+    ).normalize();
+
+    const moonEl = THREE.MathUtils.degToRad(32);
+    const moonAz = THREE.MathUtils.degToRad(218);
+    this.moonDir.set(
+      Math.cos(moonEl) * Math.sin(moonAz),
+      Math.sin(moonEl),
+      -Math.cos(moonEl) * Math.cos(moonAz)
+    ).normalize();
+
+    const smoothstep = (edge0: number, edge1: number, x: number) => {
+      const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+
+    const daylight = smoothstep(-7.5, 14.0, sunElevDeg);
+    const night = 1.0 - daylight;
+    const twilight = Math.exp(-Math.pow((sunElevDeg - 2.0) / 8.2, 2));
+    this.daylightFactor = daylight;
+    this.nightFactor = night;
+    this.twilightFactor = twilight;
+
+    // Sky horizon & zenith colors blending night -> crimson-orange twilight -> clear/overcast day
+    const dayClearHoriz = new THREE.Color(0x84a1bc);
+    const dayOverHoriz = new THREE.Color(0x52606c);
+    const dayClearZen = new THREE.Color(0x234c7a);
+    const dayOverZen = new THREE.Color(0x313e4a);
+    const twiHoriz = new THREE.Color(0xd25430);
+    const twiZen = new THREE.Color(0x233156);
+    const nightHoriz = new THREE.Color(0x0b1626);
+    const nightZen = new THREE.Color(0x030712);
+
+    const storm = this.storminess;
+    const dayStormHoriz = new THREE.Color(0x1f2834);
+    const dayStormZen = new THREE.Color(0x101722);
+    const dayHoriz = dayClearHoriz.clone().lerp(dayOverHoriz, cc).lerp(dayStormHoriz, storm * 0.88);
+    const dayZen = dayClearZen.clone().lerp(dayOverZen, cc).lerp(dayStormZen, storm * 0.90);
+
+    this.skyHorizon.copy(nightHoriz).lerp(dayHoriz, daylight).lerp(twiHoriz, twilight * (1.0 - cc * 0.60) * (1.0 - storm * 0.65) * 0.80);
+    this.skyZenith.copy(nightZen).lerp(dayZen, daylight).lerp(twiZen, twilight * (1.0 - storm * 0.55) * 0.65);
+    this.fogColor.copy(this.skyHorizon);
+
+    // Solar vs lunar directional light color & intensity (physically attenuated under overcast & menacing thunderheads)
+    const noonSunCol = new THREE.Color(0xfff2dc);
+    const amberSunCol = new THREE.Color(0xf8a052);
+    const lowSunCol = new THREE.Color(0xf25c28);
+    const overcastSunCol = new THREE.Color(0x9aa8b6);
+    const sunCol = (
+      sunElevDeg < 12
+        ? lowSunCol.clone().lerp(amberSunCol, smoothstep(-1.5, 12, sunElevDeg))
+        : amberSunCol.clone().lerp(noonSunCol, smoothstep(12, 28, sunElevDeg))
+    ).lerp(overcastSunCol, Math.min(1, smoothstep(0.45, 0.95, cc) * 0.65 + storm * 0.55));
+    const moonCol = new THREE.Color(0xa6c4eb);
+
+    // Clear midday ~2.30, partly cloudy ~1.65, misty ~0.88, heavy storm ~0.22–0.32
+    const cloudAtten = (1.0 - 0.72 * Math.pow(cc, 1.15)) * (1.0 - 0.62 * storm);
+    if (sunElevDeg >= -1.8) {
+      const sunStrength = (0.48 + 1.82 * smoothstep(-2.0, 24, sunElevDeg)) * cloudAtten;
+      this.sunColor.copy(sunCol);
+      this.sunLight.color.copy(sunCol);
+      this.sunLight.intensity = sunStrength;
+      this._lightDir.copy(this.sunDir);
+    } else {
+      const moonStrength = 0.62 * (1.0 - cc * 0.62) * (1.0 - 0.55 * storm);
+      this.sunColor.copy(moonCol);
+      this.sunLight.color.copy(moonCol);
+      this.sunLight.intensity = moonStrength;
+      this._lightDir.copy(this.moonDir);
+    }
+
+    const hemiSkyDay = new THREE.Color(0x9ab6d0).lerp(new THREE.Color(0x52606e), cc).lerp(new THREE.Color(0x232d3b), storm * 0.85);
+    const hemiSkyNight = new THREE.Color(0x20324c);
+    this.hemiLight.color.copy(hemiSkyNight).lerp(hemiSkyDay, daylight).lerp(new THREE.Color(0xd26846), twilight * (1.0 - cc * 0.55) * (1.0 - storm * 0.6) * 0.55);
+    this.hemiLight.groundColor
+      .copy(new THREE.Color(0x081018))
+      .lerp(new THREE.Color(0x101c24), daylight * (1.0 - storm * 0.55))
+      .lerp(new THREE.Color(0x281814), twilight * 0.45);
+    this.hemiLight.intensity = (0.12 + 0.34 * daylight * (1.0 - cc * 0.18)) * (1.0 - storm * 0.42);
+
+    this.fogDensity = this.basePresetFog * (0.78 + cc * 0.58) * this.skyFogMult * this.fogScale;
+    this.fog.color.copy(this.fogColor);
+    this.fog.density = this.fogDensity;
+
+    const u = this.material.uniforms;
+    u.uSunDir.value.copy(this.sunDir);
+    u.uMoonDir.value.copy(this.moonDir);
+    u.uSunColor.value.copy(this.sunColor);
+    u.uSkyHorizon.value.copy(this.skyHorizon);
+    u.uSkyZenith.value.copy(this.skyZenith);
+    u.uCloudCover.value = cc;
+    u.uLowCloud.value = this.lowCloudCoverage;
+    u.uCloudDensity.value = this.lowCloudDensity;
+    u.uHighCloud.value = this.highCloudCoverage;
+    u.uHighStyle.value = this.highCloudStyle;
+    u.uCloudShape.value = this.cloudShape;
+    u.uCloudAltBot.value = this.cloudAltBot;
+    u.uCloudAltTop.value = this.cloudAltTop;
+    u.uCloudSteps.value = this.cloudSteps;
+    u.uAerosol.value = this.aerosolDensity;
+    u.uStorminess.value = this.storminess;
+    u.uNightFactor.value = night;
+    u.uTwilight.value = twilight;
+
+    this.updateSceneEnvIntensity();
+  }
+
+  public update(time: number, camPos: THREE.Vector3, boatPos: THREE.Vector3) {
+    this.dome.position.copy(camPos);
+    this.material.uniforms.uTime.value = time;
+
+    // Snap directional shadow target to shadow-map texel grid around mast/rig mid-height along active sun/moon vector
+    const activeDir = this._lightDir.lengthSq() > 0.1 ? this._lightDir : this.sunDir;
+    const texel = (this.shadowFrustumHalf * 2) / 2048;
+    this._lightRight.crossVectors(this._worldUp, activeDir);
+    if (this._lightRight.lengthSq() < 1e-6) {
+      this._lightRight.set(1, 0, 0);
+    } else {
+      this._lightRight.normalize();
+    }
+    this._lightUp.crossVectors(activeDir, this._lightRight).normalize();
+
+    this._shadowFocus.set(boatPos.x, boatPos.y + 4.5, boatPos.z);
+    const u = Math.round(this._shadowFocus.dot(this._lightRight) / texel) * texel;
+    const v = Math.round(this._shadowFocus.dot(this._lightUp) / texel) * texel;
+    const w = this._shadowFocus.dot(activeDir);
+
+    this._snappedTarget
+      .copy(this._lightRight)
+      .multiplyScalar(u)
+      .addScaledVector(this._lightUp, v)
+      .addScaledVector(activeDir, w);
+
+    this.sunLight.target.position.copy(this._snappedTarget);
+    this.sunLight.position.copy(this._snappedTarget).addScaledVector(activeDir, 75);
+    this.sunLight.target.updateMatrixWorld();
+  }
+
+  public setShadowMapSize(size: number) {
+    const next = Math.max(512, Math.round(size));
+    if (this.sunLight.shadow.mapSize.x === next) return;
+    this.sunLight.shadow.mapSize.set(next, next);
+    if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+  }
+
+  public setFogScale(scale: number) {
+    this.fogScale = scale;
+    this.fogDensity = this.basePresetFog * (0.78 + this.cloudCoverValue * 0.58) * this.skyFogMult * this.fogScale;
+    this.fog.density = this.fogDensity;
+  }
+}
