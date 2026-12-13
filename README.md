@@ -1,6 +1,6 @@
 # Sailing Up — Classic Yacht Sailing Simulator
 
-⛵ **Play Live in Your Browser:** **[https://tallyho.demartin-chile.com](https://tallyho.demartin-chile.com)** *(Desktop or laptop recommended for best graphics and sailing controls; also runs on phones & tablets)*
+⛵ **Play Live in Your Browser:** **[https://tallyho.demartinenchile.com/](https://tallyho.demartinenchile.com/)** *(Desktop or laptop recommended for best graphics and sailing controls; also runs on phones & tablets)*
 
 ![Johanna Lucretia sailing in the turquoise waters of St Barths](docs/screenshots/johanna-lucretia-caribbean.jpg)
 
