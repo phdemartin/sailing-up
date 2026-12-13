@@ -22,8 +22,33 @@ An open-source 3D WebGL / Three.js classic yacht sailing simulator featuring rea
 - **Ocean & Sky Engine:** 10-wave short-crested Gerstner ocean with spilling breakers, Beaufort whitecaps, planar reflections, 3D Perlin-Worley volumetric raymarched clouds (7 meteorological genera), and live Open-Meteo real-time weather + NOAA solar positioning.
 - **Multiplayer & Regattas:** Real-time WebSocket fleet sailing & Solent regatta courses.
 
-## Development
+## Download & Run Locally (ZIP Release)
+You can download a ready-to-use archive from the **[Releases page](https://github.com/phdemartin/sailing-up/releases/latest)**:
+
+### Option 1 — Run from Source ZIP (`npm run dev`)
+Requires [Node.js](https://nodejs.org/) (v18+).
+1. Download **`sailing-up-v1.0.0-source.zip`** from the latest release and unzip it.
+2. Open a terminal inside the extracted folder and run:
 ```bash
+npm install
+npm run dev
+```
+3. Open the local URL shown in the terminal (usually `http://localhost:5173/`).
+
+### Option 2 — Serve Pre-Built Static ZIP (No Build Required)
+1. Download **`sailing-up-v1.0.0-dist.zip`** and unzip it.
+2. Serve the extracted folder with any local or web server (nginx, Caddy, Apache, Node, or Python):
+```bash
+npx serve .
+# or with Python:
+python3 -m http.server 8080
+```
+3. Open `http://localhost:3000/` (or `http://localhost:8080/`) in your browser.
+
+## Development (from Git)
+```bash
+git clone https://github.com/phdemartin/sailing-up.git
+cd sailing-up
 npm install
 npm run dev
 ```
