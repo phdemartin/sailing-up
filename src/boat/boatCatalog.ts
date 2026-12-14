@@ -6,9 +6,10 @@ export type BoatId =
   | 'la-belle-poule'
   | 'tuiga'
   | 'lady-anne'
-  | 'pen-duick';
+  | 'pen-duick'
+  | 'duyfken';
 
-export type BoatClassId = 'fastnet' | 'schooners' | 'fife15mr';
+export type BoatClassId = 'fastnet' | 'schooners' | 'fife15mr' | 'divers';
 
 export interface BoatPolarProfile {
   upwind: number;
@@ -26,7 +27,7 @@ export interface BoatSpec {
   boatClass: BoatClassId;
   name: string;
   year: number;
-  rigType: 'cutter' | 'schooner' | 'topsail_schooner' | 'fife15mr';
+  rigType: 'cutter' | 'schooner' | 'topsail_schooner' | 'fife15mr' | 'dutch_jacht';
   helmType: 'tiller' | 'wheel';
   rigLabelFr: string;
   rigLabelEn: string;
@@ -248,12 +249,39 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       massKg: 21000,
     },
   },
+  duyfken: {
+    id: 'duyfken',
+    boatClass: 'divers',
+    name: 'Duyfken',
+    year: 1606,
+    rigType: 'dutch_jacht',
+    helmType: 'wheel',
+    rigLabelFr: 'Jacht hollandais VOC · 3 mâts carrés & artimon latin',
+    rigLabelEn: '1606 Dutch VOC Jacht · 3-Masted Square-Rigger',
+    designer: 'VOC (Amsterdam, 1606)',
+    taglineFr: 'Château arrière hollandais · 6 voiles (carrées, civadière & latine) · Explorateur 1606',
+    taglineEn: '17th-century Dutch oak hull · 6 sails (square courses, topsails, spritsail & lateen)',
+    modelUrl: './models/duyfken.glb?v=4',
+    sailTintHex: 0xebdcb9,
+    hullAccentHex: '#d4a23a',
+    polars: {
+      upwind: 0.72,
+      reach: 1.04,
+      downwind: 1.18,
+      stability: 1.22,
+      sailAreaMult: 1.18,
+      hullSpeedMult: 0.96,
+      agility: 0.86,
+      massKg: 48000,
+    },
+  },
 };
 
 export const FASTNET_BOAT_IDS: BoatId[] = ['tally-ho', 'jolie-brise'];
 export const SCHOONER_BOAT_IDS: BoatId[] = ['la-goleta', 'johanna-lucretia', 'la-belle-poule'];
 export const FIFE_BOAT_IDS: BoatId[] = ['tuiga', 'lady-anne', 'pen-duick'];
-export const BOAT_IDS: BoatId[] = [...FASTNET_BOAT_IDS, ...SCHOONER_BOAT_IDS, ...FIFE_BOAT_IDS];
+export const DIVERS_BOAT_IDS: BoatId[] = ['duyfken'];
+export const BOAT_IDS: BoatId[] = [...FASTNET_BOAT_IDS, ...SCHOONER_BOAT_IDS, ...FIFE_BOAT_IDS, ...DIVERS_BOAT_IDS];
 
 export function isBoatId(val: unknown): val is BoatId {
   return (
@@ -264,7 +292,8 @@ export function isBoatId(val: unknown): val is BoatId {
     val === 'la-belle-poule' ||
     val === 'tuiga' ||
     val === 'lady-anne' ||
-    val === 'pen-duick'
+    val === 'pen-duick' ||
+    val === 'duyfken'
   );
 }
 

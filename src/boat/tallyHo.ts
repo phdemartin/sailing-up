@@ -89,6 +89,12 @@ export class TallyHoBoat {
   private foreGaffPivot: THREE.Object3D | null = null;
   private foreLowerYardPivot: THREE.Object3D | null = null;
   private foreUpperYardPivot: THREE.Object3D | null = null;
+  private duyfForeLowerYardPivot: THREE.Object3D | null = null;
+  private duyfForeUpperYardPivot: THREE.Object3D | null = null;
+  private duyfMainLowerYardPivot: THREE.Object3D | null = null;
+  private duyfMainUpperYardPivot: THREE.Object3D | null = null;
+  private duyfSpritYardPivot: THREE.Object3D | null = null;
+  private duyfMizzenYardPivot: THREE.Object3D | null = null;
   private anchorObj: THREE.Object3D | null = null;
   private winchPortJibDrum: THREE.Object3D | null = null;
   private winchPortStayDrum: THREE.Object3D | null = null;
@@ -118,12 +124,21 @@ export class TallyHoBoat {
   private jib!: SailMesh;
   private flyingJib!: SailMesh;
   private spinnakerSail!: SailMesh;
+  private duyfForeCourse!: SailMesh;
+  private duyfForeTopsail!: SailMesh;
+  private duyfMainCourse!: SailMesh;
+  private duyfMainTopsail!: SailMesh;
+  private duyfSpritSail!: SailMesh;
+  private duyfMizzenLateen!: SailMesh;
+  private duyfRigLines: THREE.LineSegments | null = null;
+  private duyfRigPosAttr: THREE.BufferAttribute | null = null;
   private burgee!: SailMesh;
   private foreBurgee!: SailMesh;
   private redEnsign!: SailMesh;
   private ensignMat!: THREE.MeshStandardMaterial;
   private ensignTexUK: THREE.CanvasTexture | null = null;
   private ensignTexFR: THREE.CanvasTexture | null = null;
+  private ensignTexVOC: THREE.CanvasTexture | null = null;
   private portTelltale!: SailMesh;
   private stbdTelltale!: SailMesh;
   private cockpitNightLight: THREE.PointLight | null = null;
@@ -281,6 +296,12 @@ export class TallyHoBoat {
     this.foreGaffPivot = null;
     this.foreLowerYardPivot = null;
     this.foreUpperYardPivot = null;
+    this.duyfForeLowerYardPivot = null;
+    this.duyfForeUpperYardPivot = null;
+    this.duyfMainLowerYardPivot = null;
+    this.duyfMainUpperYardPivot = null;
+    this.duyfSpritYardPivot = null;
+    this.duyfMizzenYardPivot = null;
     this.anchorObj = null;
     this.winchPortJibDrum = null;
     this.winchPortStayDrum = null;
@@ -315,51 +336,68 @@ export class TallyHoBoat {
     oldSpiTex?.dispose();
     const isSchooner = spec.rigType === 'schooner';
     const isTopsailSchooner = spec.rigType === 'topsail_schooner';
+    const isDutchJacht = spec.rigType === 'dutch_jacht';
     const isTwoMast = isSchooner || isTopsailSchooner;
     const isFife = spec.rigType === 'fife15mr';
     this.foreSail.mesh.visible = isTwoMast;
     this.foreTopsail.mesh.visible = false;
     this.foreSquareTopsail.mesh.visible = false;
     this.fishermanSail.mesh.visible = false;
-    this.foreBurgee.mesh.visible = isTwoMast;
-    this.redEnsign.mesh.visible = isTopsailSchooner;
-    if (isTopsailSchooner && this.ensignMat) {
-      const targetTex = boatId === 'la-belle-poule' ? this.ensignTexFR : this.ensignTexUK;
+    this.duyfForeCourse.mesh.visible = isDutchJacht;
+    this.duyfForeTopsail.mesh.visible = isDutchJacht;
+    this.duyfMainCourse.mesh.visible = isDutchJacht;
+    this.duyfMainTopsail.mesh.visible = isDutchJacht;
+    this.duyfSpritSail.mesh.visible = isDutchJacht;
+    this.duyfMizzenLateen.mesh.visible = isDutchJacht;
+    this.foreBurgee.mesh.visible = isTwoMast || isDutchJacht;
+    this.redEnsign.mesh.visible = isTopsailSchooner || isDutchJacht;
+    if ((isTopsailSchooner || isDutchJacht) && this.ensignMat) {
+      const targetTex = isDutchJacht
+        ? this.ensignTexVOC
+        : boatId === 'la-belle-poule'
+          ? this.ensignTexFR
+          : this.ensignTexUK;
       if (targetTex && this.ensignMat.map !== targetTex) {
         this.ensignMat.map = targetTex;
         this.ensignMat.needsUpdate = true;
       }
     }
-    const mastY = isTopsailSchooner
-      ? JOHANNA_RIG.mainTopmastTruck[1] - 0.08
-      : isSchooner
-        ? 18.88
-        : isFife
-          ? FIFE_RIG.topmastTruck[1] - 0.12
-          : 18.08;
-    const mastZ = isTopsailSchooner
-      ? JOHANNA_RIG.mainTopmastTruck[2]
-      : isSchooner
-        ? -0.08
-        : isFife
-          ? FIFE_RIG.topmastTruck[2]
-          : -1.36;
+    const mastY = isDutchJacht
+      ? 21.30
+      : isTopsailSchooner
+        ? JOHANNA_RIG.mainTopmastTruck[1] - 0.08
+        : isSchooner
+          ? 18.88
+          : isFife
+            ? FIFE_RIG.topmastTruck[1] - 0.12
+            : 18.08;
+    const mastZ = isDutchJacht
+      ? -0.10
+      : isTopsailSchooner
+        ? JOHANNA_RIG.mainTopmastTruck[2]
+        : isSchooner
+          ? -0.08
+          : isFife
+            ? FIFE_RIG.topmastTruck[2]
+            : -1.36;
     this.mastNavBulb.position.set(0, mastY, mastZ);
     this.mastNavHalo.position.set(0, mastY, mastZ);
-    const foreNavY = isTopsailSchooner ? JOHANNA_RIG.foreTopmastTruck[1] - 0.05 : 16.46;
-    const foreNavZ = isTopsailSchooner ? JOHANNA_RIG.foreTopmastTruck[2] : -4.00;
+    const foreNavY = isDutchJacht ? 18.20 : isTopsailSchooner ? JOHANNA_RIG.foreTopmastTruck[1] - 0.05 : 16.46;
+    const foreNavZ = isDutchJacht ? -5.02 : isTopsailSchooner ? JOHANNA_RIG.foreTopmastTruck[2] : -4.00;
     this.foreMastNavBulb.position.set(0, foreNavY, foreNavZ);
     this.foreMastNavHalo.position.set(0, foreNavY, foreNavZ);
-    this.foreMastNavBulb.visible = isTwoMast;
+    this.foreMastNavBulb.visible = isTwoMast || isDutchJacht;
     this.foreMastNavHalo.visible = false;
-    const sternBulbPos: [number, number, number] = isFife
-      ? [0, 0.96, 9.88]
-      : isTopsailSchooner
-        ? [0, 1.88, 7.62]
-        : [0, 1.56, 7.05];
+    const sternBulbPos: [number, number, number] = isDutchJacht
+      ? [0, 5.20, 9.05]
+      : isFife
+        ? [0, 0.96, 9.88]
+        : isTopsailSchooner
+          ? [0, 1.88, 7.62]
+          : [0, 1.56, 7.05];
     this.sternNavBulb.position.set(...sternBulbPos);
     this.sternNavHalo.position.set(...sternBulbPos);
-    this.positionPortStbdNavLights(isSchooner, isFife, isTopsailSchooner);
+    this.positionPortStbdNavLights(isSchooner, isFife, isTopsailSchooner, isDutchJacht);
 
     if (this.modelRoot) {
       this.modelRoot.removeFromParent();
@@ -386,7 +424,7 @@ export class TallyHoBoat {
           this.cabinGlowMats.push(glowMat);
         }
       }
-      if (obj.name === 'RudderAssembly') {
+      if (obj.name === 'RudderAssembly' || obj.name === 'RudderPivot') {
         obj.rotation.order = 'XYZ';
         this.rudderAssembly = obj;
       }
@@ -399,6 +437,12 @@ export class TallyHoBoat {
       if (obj.name === 'ForeGaffPivot') this.foreGaffPivot = obj;
       if (obj.name === 'ForeLowerYardPivot') this.foreLowerYardPivot = obj;
       if (obj.name === 'ForeUpperYardPivot') this.foreUpperYardPivot = obj;
+      if (obj.name === 'DuyfForeLowerYardPivot') this.duyfForeLowerYardPivot = obj;
+      if (obj.name === 'DuyfForeUpperYardPivot') this.duyfForeUpperYardPivot = obj;
+      if (obj.name === 'DuyfMainLowerYardPivot') this.duyfMainLowerYardPivot = obj;
+      if (obj.name === 'DuyfMainUpperYardPivot') this.duyfMainUpperYardPivot = obj;
+      if (obj.name === 'DuyfSpritYardPivot') this.duyfSpritYardPivot = obj;
+      if (obj.name === 'DuyfMizzenYardPivot') this.duyfMizzenYardPivot = obj;
       if (obj.name === 'AnchorObj') this.anchorObj = obj;
       if (obj.name === 'WinchPortJib_Drum') this.winchPortJibDrum = obj;
       if (obj.name === 'WinchPortStay_Drum') this.winchPortStayDrum = obj;
@@ -1101,6 +1145,36 @@ export class TallyHoBoat {
     return tex;
   }
 
+  private createDutchVOCEnsignTexture(): THREE.CanvasTexture {
+    const w = 512;
+    const h = 256;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d')!;
+
+    // 1606 Dutch VOC Tricolor (Prinsenvlag / Statenvlag: Red / White / Blue horizontal bands)
+    const band = Math.round(h / 3);
+    ctx.fillStyle = '#ae1c28';
+    ctx.fillRect(0, 0, w, band);
+    ctx.fillStyle = '#f6f3ea';
+    ctx.fillRect(0, band, w, band);
+    ctx.fillStyle = '#21468b';
+    ctx.fillRect(0, band * 2, w, h - band * 2);
+
+    // Classic intertwined black VOC monogram in the center white band
+    ctx.fillStyle = '#181818';
+    ctx.font = 'bold 64px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('VOC', w * 0.5, h * 0.51);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
   private makeGridSail(uSegs: number, vSegs: number, mat?: THREE.Material): SailMesh {
     const vertCount = (uSegs + 1) * (vSegs + 1);
     const positions = new Float32Array(vertCount * 3);
@@ -1160,6 +1234,33 @@ export class TallyHoBoat {
     this.flyingJib = this.makeGridSail(9, 10);
     this.spinnakerSail = this.makeGridSail(20, 22, this.spinnakerMaterial);
     this.spinnakerSail.mesh.visible = false;
+    this.duyfForeCourse = this.makeGridSail(12, 10);
+    this.duyfForeTopsail = this.makeGridSail(10, 9);
+    this.duyfMainCourse = this.makeGridSail(14, 10);
+    this.duyfMainTopsail = this.makeGridSail(12, 9);
+    this.duyfSpritSail = this.makeGridSail(10, 8);
+    this.duyfMizzenLateen = this.makeGridSail(10, 10);
+    for (const ds of [
+      this.duyfForeCourse,
+      this.duyfForeTopsail,
+      this.duyfMainCourse,
+      this.duyfMainTopsail,
+      this.duyfSpritSail,
+      this.duyfMizzenLateen,
+    ]) {
+      ds.mesh.visible = rigType === 'dutch_jacht';
+    }
+    if (!this.duyfRigLines) {
+      const rigLineBuf = new Float32Array(24 * 2 * 3);
+      const rigLineGeom = new THREE.BufferGeometry();
+      this.duyfRigPosAttr = new THREE.BufferAttribute(rigLineBuf, 3);
+      rigLineGeom.setAttribute('position', this.duyfRigPosAttr);
+      const rigLineMat = new THREE.LineBasicMaterial({ color: 0x6f5a3e, transparent: true, opacity: 0.88 });
+      this.duyfRigLines = new THREE.LineSegments(rigLineGeom, rigLineMat);
+      this.duyfRigLines.frustumCulled = false;
+      this.duyfRigLines.visible = rigType === 'dutch_jacht';
+      this.root.add(this.duyfRigLines);
+    }
 
     const burgeeMat = new THREE.MeshStandardMaterial({
       color: 0xc22821,
@@ -1175,8 +1276,14 @@ export class TallyHoBoat {
 
     this.ensignTexUK = this.createRedEnsignTexture();
     this.ensignTexFR = this.createFrenchEnsignTexture();
+    this.ensignTexVOC = this.createDutchVOCEnsignTexture();
     this.ensignMat = new THREE.MeshStandardMaterial({
-      map: this.boatId === 'la-belle-poule' ? this.ensignTexFR : this.ensignTexUK,
+      map:
+        this.boatId === 'duyfken'
+          ? this.ensignTexVOC
+          : this.boatId === 'la-belle-poule'
+            ? this.ensignTexFR
+            : this.ensignTexUK,
       roughness: 0.78,
       emissive: 0x161218,
       emissiveIntensity: 0.06,
@@ -1184,7 +1291,7 @@ export class TallyHoBoat {
     });
     this.redEnsign = this.makeGridSail(10, 4, this.ensignMat);
     this.redEnsign.mesh.castShadow = false;
-    this.redEnsign.mesh.visible = isTopsailSchooner;
+    this.redEnsign.mesh.visible = isTopsailSchooner || rigType === 'dutch_jacht';
 
     // 3D Shroud Telltales (port = crimson red, starboard = emerald green) in helmsman's forward field of view
     this.portTellMat = new THREE.MeshStandardMaterial({
@@ -1303,11 +1410,16 @@ export class TallyHoBoat {
   }
 
   /** Attach port (red) & starboard (green) nav-light boards directly onto each yacht's actual shrouds. */
-  private positionPortStbdNavLights(isSchooner: boolean, isFife: boolean, isTopsailSchooner: boolean) {
+  private positionPortStbdNavLights(
+    isSchooner: boolean,
+    isFife: boolean,
+    isTopsailSchooner: boolean,
+    isDutchJacht = false
+  ) {
     // Interpolated directly on Shroud_±1_1 (or ForeShroud_±1_1 for 2-masted schooners)
-    const navX = isTopsailSchooner ? 1.93 : isSchooner ? 1.78 : isFife ? 1.33 : 1.75;
-    const navY = isTopsailSchooner ? 2.45 : isSchooner ? 1.95 : isFife ? 1.78 : 1.85;
-    const navZ = isTopsailSchooner ? -4.60 : isSchooner ? -4.39 : isFife ? -2.30 : -1.96;
+    const navX = isDutchJacht ? 2.45 : isTopsailSchooner ? 1.93 : isSchooner ? 1.78 : isFife ? 1.33 : 1.75;
+    const navY = isDutchJacht ? 2.68 : isTopsailSchooner ? 2.45 : isSchooner ? 1.95 : isFife ? 1.78 : 1.85;
+    const navZ = isDutchJacht ? -0.15 : isTopsailSchooner ? -4.60 : isSchooner ? -4.39 : isFife ? -2.30 : -1.96;
 
     if (this.portNavBox) this.portNavBox.position.set(-navX, navY - 0.02, navZ);
     if (this.portNavBulb) this.portNavBulb.position.set(-navX - 0.03, navY, navZ - 0.02);
@@ -1534,8 +1646,26 @@ export class TallyHoBoat {
     const rigType = getBoatSpec(this.boatId).rigType;
     const isSchooner = rigType === 'schooner';
     const isTopsailSchooner = rigType === 'topsail_schooner';
+    const isDutchJacht = rigType === 'dutch_jacht';
     const isTwoMast = isSchooner || isTopsailSchooner;
     const isFife = rigType === 'fife15mr';
+
+    if (isDutchJacht) {
+      this.updateDutchJachtRig(p);
+    } else {
+      this.duyfForeCourse.mesh.visible = false;
+      this.duyfForeTopsail.mesh.visible = false;
+      this.duyfMainCourse.mesh.visible = false;
+      this.duyfMainTopsail.mesh.visible = false;
+      this.duyfSpritSail.mesh.visible = false;
+      this.duyfMizzenLateen.mesh.visible = false;
+      if (this.duyfRigLines) this.duyfRigLines.visible = false;
+      if (this.pulleyBlocks) {
+        this.pulleyBlocks.boom.visible = true;
+        this.pulleyBlocks.traveller.visible = true;
+        this.pulleyBlocks.mainLead.visible = true;
+      }
+      this.runningBackstayMesh.visible = true;
     const stage1 = Math.min(1, p.sailHoist / 0.38);
     const stage2 = Math.max(0, Math.min(1, (p.sailHoist - 0.38) / 0.34));
     const stage3 = Math.max(0, Math.min(1, (p.sailHoist - 0.72) / 0.28));
@@ -2047,6 +2177,7 @@ export class TallyHoBoat {
             ? new THREE.Vector3(0, 22.85, -1.44)
             : new THREE.Vector3(0, 17.85, -1.38)
     );
+    }
 
     // 5. Anchor, Capstan Rotation & Chain
     const dAnchor = p.anchorDeployed - this.lastAnchorDeployed;
@@ -2210,6 +2341,287 @@ export class TallyHoBoat {
       out[0] = x + eax * push;
       out[1] = z + eaz * push;
     }
+  }
+
+  private updateDutchJachtRig(p: TallyHoUpdateParams) {
+    // Hide all standard gaff/cutter/schooner sails, pulleys & ropes
+    this.mainSail.mesh.visible = false;
+    this.foreSail.mesh.visible = false;
+    this.topsail.mesh.visible = false;
+    this.foreTopsail.mesh.visible = false;
+    this.foreSquareTopsail.mesh.visible = false;
+    this.fishermanSail.mesh.visible = false;
+    this.staysail.mesh.visible = false;
+    this.jib.mesh.visible = false;
+    this.flyingJib.mesh.visible = false;
+    this.spinnakerSail.mesh.visible = false;
+    this.reefRollMesh.visible = false;
+    this.runningBackstayMesh.visible = false;
+    this.spinnakerPoleMesh.visible = false;
+    this.spiGuyMesh.visible = false;
+    this.spiSheetMesh.visible = false;
+    this.spiSheetAftMesh.visible = false;
+    this.spiHalyardMesh.visible = false;
+    this.spiToppingLiftMesh.visible = false;
+    for (const rm of this.ropeTackleMeshes) rm.visible = false;
+    if (this.pulleyBlocks) {
+      this.pulleyBlocks.boom.visible = false;
+      this.pulleyBlocks.traveller.visible = false;
+      this.pulleyBlocks.mainLead.visible = false;
+      this.pulleyBlocks.jibLead.visible = false;
+      this.pulleyBlocks.stayLead.visible = false;
+      this.pulleyBlocks.flyingLead.visible = false;
+    }
+
+    // 3-stage 17th-century Dutch jacht sail deployment:
+    // 0.00..0.40 -> Fore & Main Courses drop from lower yards
+    // 0.35..0.72 -> Fore & Main Topsails hoist up the topmasts
+    // 0.68..1.00 -> Spritsail (under bowsprit) & Mizzen Lateen unfurl!
+    const courseHoist = Math.min(1, p.sailHoist / 0.40);
+    const topsailHoist = Math.max(0, Math.min(1, (p.sailHoist - 0.35) / 0.37));
+    const extraHoist = Math.max(0, Math.min(1, (p.sailHoist - 0.68) / 0.32));
+
+    // Yard bracing driven by apparent wind angle & sheet trim (p.mainTrim)
+    const tackSign = p.awaRad >= 0 ? 1 : -1;
+    const braceBase = THREE.MathUtils.clamp((Math.PI - Math.abs(p.awaRad)) * 0.46, 0.0, 0.92);
+    const yardYaw = tackSign * braceBase * THREE.MathUtils.lerp(1.08, 0.72, p.mainTrim);
+
+    // 1. Fore Course & Trapezoidal Fore Topsail (lower yard right under ForeTop at y=9.65!)
+    const foreUpperY = THREE.MathUtils.lerp(11.25, 16.05, topsailHoist);
+    if (this.duyfForeLowerYardPivot) this.duyfForeLowerYardPivot.rotation.y = yardYaw;
+    if (this.duyfForeUpperYardPivot) {
+      this.duyfForeUpperYardPivot.position.y = foreUpperY;
+      this.duyfForeUpperYardPivot.rotation.y = yardYaw * 1.05;
+    }
+    const fcPts = this.updateSquareSailPanel(this.duyfForeCourse, courseHoist, -4.92, 9.62, 3.85, 8.65, 7.45, yardYaw, p, 0.88, 1.15);
+    const ftPts = this.updateSquareSailPanel(this.duyfForeTopsail, topsailHoist, -4.95, foreUpperY - 0.05, 9.80, 4.65, 8.45, yardYaw * 1.05, p, 0.42, 1.05);
+
+    // 2. Main Course & Trapezoidal Main Topsail (lower yard right under MainTop at y=11.35!)
+    const mainUpperY = THREE.MathUtils.lerp(12.95, 18.95, topsailHoist);
+    if (this.duyfMainLowerYardPivot) this.duyfMainLowerYardPivot.rotation.y = yardYaw * 0.96;
+    if (this.duyfMainUpperYardPivot) {
+      this.duyfMainUpperYardPivot.position.y = mainUpperY;
+      this.duyfMainUpperYardPivot.rotation.y = yardYaw * 1.02;
+    }
+    const mcPts = this.updateSquareSailPanel(this.duyfMainCourse, courseHoist, -0.15, 11.32, 3.75, 10.40, 8.90, yardYaw * 0.96, p, 1.08, 1.20);
+    const mtPts = this.updateSquareSailPanel(this.duyfMainTopsail, topsailHoist, -0.12, mainUpperY - 0.05, 11.50, 5.65, 10.10, yardYaw * 1.02, p, 0.48, 1.08);
+
+    // 3. Spritsail billowing boldly under the steep bowsprit
+    if (this.duyfSpritYardPivot) this.duyfSpritYardPivot.rotation.y = yardYaw * 0.85;
+    const spPts = this.updateSquareSailPanel(this.duyfSpritSail, extraHoist, -12.15, 5.12, 2.25, 5.85, 5.20, yardYaw * 0.85, p, 0.35, 1.28);
+
+    // 4. Mizzen Lateen Sail on tilted antenna yard
+    const mizzenYaw = THREE.MathUtils.clamp(p.boomAngle * 0.85, -1.05, 1.05);
+    if (this.duyfMizzenYardPivot) this.duyfMizzenYardPivot.rotation.y = mizzenYaw;
+    const mizClew = this.updateMizzenLateen(extraHoist, mizzenYaw, p);
+
+    // 4b. Animated 3D Sheets, Tacks, Lifts & Yard Braces (écoutes, amures, balancines & bras!)
+    if (this.duyfRigLines && this.duyfRigPosAttr) {
+      this.duyfRigLines.visible = true;
+      const arr = this.duyfRigPosAttr.array as Float32Array;
+      let seg = 0;
+      const pushSeg = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+        if (seg >= 24) return;
+        const o = seg * 6;
+        arr[o] = ax; arr[o + 1] = ay; arr[o + 2] = az;
+        arr[o + 3] = bx; arr[o + 4] = by; arr[o + 5] = bz;
+        seg++;
+      };
+      // Lower yard braces (always visible)
+      pushSeg(fcPts.headL[0], fcPts.headL[1], fcPts.headL[2], -1.85, 3.2, 0.2);
+      pushSeg(fcPts.headR[0], fcPts.headR[1], fcPts.headR[2], 1.85, 3.2, 0.2);
+      pushSeg(mcPts.headL[0], mcPts.headL[1], mcPts.headL[2], -1.75, 4.1, 6.2);
+      pushSeg(mcPts.headR[0], mcPts.headR[1], mcPts.headR[2], 1.75, 4.1, 6.2);
+      // Standing lifts from topmast heads to upper yardarms
+      pushSeg(ftPts.headL[0], ftPts.headL[1], ftPts.headL[2], 0, 16.55, -4.76);
+      pushSeg(ftPts.headR[0], ftPts.headR[1], ftPts.headR[2], 0, 16.55, -4.76);
+      pushSeg(mtPts.headL[0], mtPts.headL[1], mtPts.headL[2], 0, 19.65, 0.22);
+      pushSeg(mtPts.headR[0], mtPts.headR[1], mtPts.headR[2], 0, 19.65, 0.22);
+      // Fore Course sheets & tacks
+      if (courseHoist > 0.05) {
+        pushSeg(fcPts.clewL[0], fcPts.clewL[1], fcPts.clewL[2], -2.65, 2.35, -1.65);
+        pushSeg(fcPts.clewR[0], fcPts.clewR[1], fcPts.clewR[2], 2.65, 2.35, -1.65);
+        pushSeg(fcPts.clewL[0], fcPts.clewL[1], fcPts.clewL[2], -2.10, 2.75, -7.25);
+        pushSeg(fcPts.clewR[0], fcPts.clewR[1], fcPts.clewR[2], 2.10, 2.75, -7.25);
+        // Main Course sheets & tacks
+        pushSeg(mcPts.clewL[0], mcPts.clewL[1], mcPts.clewL[2], -2.35, 3.35, 4.85);
+        pushSeg(mcPts.clewR[0], mcPts.clewR[1], mcPts.clewR[2], 2.35, 3.35, 4.85);
+        pushSeg(mcPts.clewL[0], mcPts.clewL[1], mcPts.clewL[2], -2.75, 2.35, -3.65);
+        pushSeg(mcPts.clewR[0], mcPts.clewR[1], mcPts.clewR[2], 2.75, 2.35, -3.65);
+      }
+      // Fore & Main Topsail sheets (down to lower yardarms!)
+      if (topsailHoist > 0.05) {
+        pushSeg(ftPts.clewL[0], ftPts.clewL[1], ftPts.clewL[2], fcPts.headL[0], fcPts.headL[1], fcPts.headL[2]);
+        pushSeg(ftPts.clewR[0], ftPts.clewR[1], ftPts.clewR[2], fcPts.headR[0], fcPts.headR[1], fcPts.headR[2]);
+        pushSeg(mtPts.clewL[0], mtPts.clewL[1], mtPts.clewL[2], mcPts.headL[0], mcPts.headL[1], mcPts.headL[2]);
+        pushSeg(mtPts.clewR[0], mtPts.clewR[1], mtPts.clewR[2], mcPts.headR[0], mcPts.headR[1], mcPts.headR[2]);
+      }
+      // Spritsail sheets (clews back to bow bulwark) & Mizzen Lateen sheet (clew to taffrail)
+      if (extraHoist > 0.05) {
+        pushSeg(spPts.clewL[0], spPts.clewL[1], spPts.clewL[2], -1.65, 2.95, -7.85);
+        pushSeg(spPts.clewR[0], spPts.clewR[1], spPts.clewR[2], 1.65, 2.95, -7.85);
+        pushSeg(mizClew[0], mizClew[1], mizClew[2], 0.0, 4.65, 8.75);
+      }
+      // Zero out any unused segments
+      for (let i = seg * 6; i < arr.length; i++) arr[i] = 0;
+      this.duyfRigPosAttr.needsUpdate = true;
+    }
+
+    // 5. Animated Dutch masthead pennants & waving stern VOC ensign!
+    this.updateBurgee(p, false, false, false, true);
+    this.updateRedEnsign(p, true, true);
+  }
+
+  private updateSquareSailPanel(
+    sail: SailMesh,
+    hoist: number,
+    mastZ: number,
+    headY: number,
+    fullFootY: number,
+    headSpan: number,
+    footSpan: number,
+    yardYaw: number,
+    p: TallyHoUpdateParams,
+    roachHeight = 0.65,
+    bellyScale = 1.15
+  ): {
+    headL: [number, number, number];
+    headR: [number, number, number];
+    clewL: [number, number, number];
+    clewR: [number, number, number];
+  } {
+    const cosY = Math.cos(yardYaw);
+    const sinY = Math.sin(yardYaw);
+    const halfHead = headSpan * 0.5;
+    const headL: [number, number, number] = [-halfHead * cosY, headY, mastZ + halfHead * sinY];
+    const headR: [number, number, number] = [halfHead * cosY, headY, mastZ - halfHead * sinY];
+    if (hoist < 0.03) {
+      sail.mesh.visible = false;
+      return { headL, headR, clewL: headL, clewR: headR };
+    }
+    sail.mesh.visible = true;
+    const { geom, uSegs, vSegs } = sail;
+    const pos = geom.attributes.position as THREE.BufferAttribute;
+
+    const footY = THREE.MathUtils.lerp(headY - 0.25, fullFootY, hoist);
+    // Forward/leeward normal to the braced yard (points toward -Z when square)
+    const normX = -sinY;
+    const normZ = -cosY;
+    const sailDrop = Math.max(0.5, headY - footY);
+    const bellyMag =
+      bellyScale *
+      (0.20 * sailDrop + 0.55 * p.windPressure) *
+      hoist *
+      (0.62 + 0.38 * Math.sin(Math.min(Math.PI, Math.abs(p.awaRad))));
+
+    let clewL: [number, number, number] = headL;
+    let clewR: [number, number, number] = headR;
+
+    for (let iv = 0; iv <= vSegs; iv++) {
+      const v = iv / vSegs; // 0 = foot, 1 = head (lashed straight to wooden yard)
+      // Gentle catenary inward curve on trapezoidal topsail leeches
+      const span = THREE.MathUtils.lerp(footSpan, headSpan, v);
+      const halfSpan = span * 0.5;
+      const baseY = THREE.MathUtils.lerp(footY, headY, v);
+
+      // Authentic square-sail aerodynamics: ROUND VERTICAL BARREL across the ENTIRE width (including side edges!)
+      const verticalArc = Math.pow(Math.sin(v * Math.PI), 0.78);
+      const footBelly = (1.0 - v) * (1.0 - v) * 0.22;
+
+      for (let iu = 0; iu <= uSegs; iu++) {
+        const u = iu / uSegs; // 0 = port, 1 = stbd
+        const s = (u - 0.5) * 2.0; // -1..+1
+        const across = s * halfSpan;
+        let x = across * cosY;
+        let z = mastZ - across * sinY;
+        // Classic 17th-century high arched roach on the foot of square sails
+        const roachY = (1.0 - v) * (1.0 - s * s) * roachHeight * hoist;
+        const y = baseY + roachY;
+
+        // 76% full cylindrical belly even on port & stbd leeches, rising smoothly to 100% at centerline!
+        const acrossProfile = 0.76 + 0.24 * Math.sin(u * Math.PI);
+        // Bottom corners (clews) pulled back slightly by sheets/tacks
+        const clewRestraint = 1.0 - 0.78 * (1.0 - v) * (1.0 - v) * s * s;
+        const draft = bellyMag * (verticalArc * acrossProfile + footBelly * (1.0 - s * s)) * clewRestraint * (1.0 - p.luffFactor * 0.32);
+        const flutter =
+          p.luffFactor * 0.22 * Math.sin(p.time * 16.0 - u * 7.5 + v * 4.5) * (0.45 + 0.55 * Math.sin(u * Math.PI)) * (1.0 - v);
+
+        x += normX * (draft + flutter);
+        z += normZ * (draft + flutter);
+        pos.setXYZ(iv * (uSegs + 1) + iu, x, y, z);
+
+        if (iv === 0 && iu === 0) clewL = [x, y, z];
+        if (iv === 0 && iu === uSegs) clewR = [x, y, z];
+      }
+    }
+    pos.needsUpdate = true;
+    geom.computeVertexNormals();
+    return { headL, headR, clewL, clewR };
+  }
+
+  private updateMizzenLateen(hoist: number, mizzenYaw: number, p: TallyHoUpdateParams): [number, number, number] {
+    if (hoist < 0.03) {
+      this.duyfMizzenLateen.mesh.visible = false;
+      return [0, 5.2, 8.7];
+    }
+    this.duyfMizzenLateen.mesh.visible = true;
+    const { geom, uSegs, vSegs } = this.duyfMizzenLateen;
+    const pos = geom.attributes.position as THREE.BufferAttribute;
+
+    // Mizzen yard pivot is at Three.js (0, 9.65, +5.92), tilted 46 deg
+    const pivY = 9.65;
+    const pivZ = 5.92;
+    const tilt = THREE.MathUtils.degToRad(46.0);
+    const halfSpan = 4.55;
+    const dyFwd = -Math.sin(tilt) * (halfSpan * 0.72);
+    const dzFwd = -Math.cos(tilt) * (halfSpan * 0.72); // toward bow (-Z)
+    const dyAft = Math.sin(tilt) * (halfSpan * 1.28);
+    const dzAft = Math.cos(tilt) * (halfSpan * 1.28); // toward stern (+Z)
+
+    const sinM = Math.sin(mizzenYaw);
+    const cosM = Math.cos(mizzenYaw);
+    const bellySign = p.boomAngle >= 0 ? 1 : -1;
+    const perpX = cosM * bellySign;
+    const perpZ = -sinM * bellySign;
+
+    // Tack (forward lower tip of antenna), Peak (aft high tip of antenna), Clew (sheeted aft above poop)
+    const tackX = dzFwd * sinM;
+    const tackY = pivY + dyFwd;
+    const tackZ = pivZ + dzFwd * cosM;
+    const peakX = dzAft * sinM;
+    const peakY = pivY + dyAft;
+    const peakZ = pivZ + dzAft * cosM;
+    const clewLocalZ = THREE.MathUtils.lerp(dzFwd + 0.6, 3.75, hoist);
+    const clewX = clewLocalZ * sinM;
+    const clewY = THREE.MathUtils.lerp(tackY + 0.8, 5.25, hoist);
+    const clewZ = pivZ + clewLocalZ * cosM;
+
+    const camber = (0.34 + 0.30 * p.windPressure) * hoist;
+    for (let iv = 0; iv <= vSegs; iv++) {
+      const v = iv / vSegs; // 0 = foot (tack -> clew), 1 = antenna head (tack -> peak)
+      for (let iu = 0; iu <= uSegs; iu++) {
+        const u = iu / uSegs; // 0 = tack, 1 = leech (clew -> peak)
+        const footX = THREE.MathUtils.lerp(tackX, clewX, u);
+        const footY = THREE.MathUtils.lerp(tackY, clewY, u);
+        const footZ = THREE.MathUtils.lerp(tackZ, clewZ, u);
+        const headX = THREE.MathUtils.lerp(tackX, peakX, u);
+        const headY = THREE.MathUtils.lerp(tackY, peakY, u);
+        const headZ = THREE.MathUtils.lerp(tackZ, peakZ, u);
+
+        let x = THREE.MathUtils.lerp(footX, headX, v);
+        const y = THREE.MathUtils.lerp(footY, headY, v);
+        let z = THREE.MathUtils.lerp(footZ, headZ, v);
+
+        const belly = Math.sin(u * Math.PI) * Math.sin(v * Math.PI) * camber;
+        const flutter = p.luffFactor * 0.16 * Math.sin(p.time * 17.0 - u * 8.0 + v * 5.0) * Math.sin(u * Math.PI);
+        x += perpX * (belly + flutter);
+        z += perpZ * (belly + flutter);
+        pos.setXYZ(iv * (uSegs + 1) + iu, x, y, z);
+      }
+    }
+    pos.needsUpdate = true;
+    geom.computeVertexNormals();
+    return [clewX, clewY, clewZ];
   }
 
   private updateMainsail(
@@ -3177,7 +3589,13 @@ export class TallyHoBoat {
     geom.computeVertexNormals();
   }
 
-  private updateBurgee(p: TallyHoUpdateParams, isSchooner = false, isFife = false, isTopsailSchooner = false) {
+  private updateBurgee(
+    p: TallyHoUpdateParams,
+    isSchooner = false,
+    isFife = false,
+    isTopsailSchooner = false,
+    isDutchJacht = false
+  ) {
     const updatePennant = (sail: SailMesh, base: readonly [number, number, number], length: number, height: number) => {
       const { geom, uSegs, vSegs } = sail;
       const pos = geom.attributes.position as THREE.BufferAttribute;
@@ -3203,24 +3621,40 @@ export class TallyHoBoat {
       geom.computeVertexNormals();
     };
 
-    const mainBase = isTopsailSchooner
-      ? JOHANNA_RIG.mainTopmastTruck
-      : isSchooner
-        ? ([0, 18.80, -0.08] as const)
-        : isFife
-          ? FIFE_RIG.topmastTruck
-          : RIG.topmastTruck;
-    updatePennant(this.burgee, mainBase, isFife ? 1.85 : 1.50, isFife ? 0.28 : 0.24);
-    if (isSchooner || isTopsailSchooner) {
+    const mainBase = isDutchJacht
+      ? ([0, 21.35, 0.22] as const)
+      : isTopsailSchooner
+        ? JOHANNA_RIG.mainTopmastTruck
+        : isSchooner
+          ? ([0, 18.80, -0.08] as const)
+          : isFife
+            ? FIFE_RIG.topmastTruck
+            : RIG.topmastTruck;
+    updatePennant(
+      this.burgee,
+      mainBase,
+      isDutchJacht ? 3.10 : isFife ? 1.85 : 1.50,
+      isDutchJacht ? 0.36 : isFife ? 0.28 : 0.24
+    );
+    if (isSchooner || isTopsailSchooner || isDutchJacht) {
       this.foreBurgee.mesh.visible = true;
-      const foreBase = isTopsailSchooner ? JOHANNA_RIG.foreTopmastTruck : ([0, 16.40, -4.00] as const);
-      updatePennant(this.foreBurgee, foreBase, isTopsailSchooner ? 1.35 : 1.15, 0.22);
+      const foreBase = isDutchJacht
+        ? ([0, 18.02, -4.76] as const)
+        : isTopsailSchooner
+          ? JOHANNA_RIG.foreTopmastTruck
+          : ([0, 16.40, -4.00] as const);
+      updatePennant(
+        this.foreBurgee,
+        foreBase,
+        isDutchJacht ? 1.45 : isTopsailSchooner ? 1.35 : 1.15,
+        isDutchJacht ? 0.30 : 0.22
+      );
     } else {
       this.foreBurgee.mesh.visible = false;
     }
   }
 
-  private updateRedEnsign(p: TallyHoUpdateParams, visible: boolean) {
+  private updateRedEnsign(p: TallyHoUpdateParams, visible: boolean, isDutchJacht = false) {
     if (!visible) {
       this.redEnsign.mesh.visible = false;
       return;
@@ -3229,13 +3663,13 @@ export class TallyHoBoat {
     const { geom, uSegs, vSegs } = this.redEnsign;
     const pos = geom.attributes.position as THREE.BufferAttribute;
 
-    const top = JOHANNA_RIG.ensignStaffTop;
-    const bot = JOHANNA_RIG.ensignStaffBot;
+    const top = isDutchJacht ? ([0.34, 7.25, 10.55] as const) : JOHANNA_RIG.ensignStaffTop;
+    const bot = isDutchJacht ? ([0.30, 5.95, 9.62] as const) : JOHANNA_RIG.ensignStaffBot;
     const tailDirX = -Math.sin(p.awaRad);
     const tailDirZ = Math.cos(p.awaRad);
     const perpX = Math.cos(p.awaRad);
     const perpZ = Math.sin(p.awaRad);
-    const flyLen = 1.82;
+    const flyLen = isDutchJacht ? 2.15 : 1.82;
     const droop = Math.max(0.05, 0.28 * (1 - Math.min(1, p.windPressure * 0.95)));
 
     for (let iv = 0; iv <= vSegs; iv++) {

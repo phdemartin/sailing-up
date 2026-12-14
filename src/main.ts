@@ -548,6 +548,7 @@ async function bootstrap() {
   const physics = new SailingPhysics();
   physics.setBoatProfile(activeBoatId);
   const camCtrl = new CameraController();
+  camCtrl.setBoatId(activeBoatId);
   const audio = new SoundEngine();
   const regatta = new RegattaSystem(scene, {
     onBeep: (high) => audio.playRegattaBeep(high),
@@ -1126,6 +1127,7 @@ async function bootstrap() {
       activeBoatId = nextBoatId;
       saveBoatId(nextBoatId);
       physics.setBoatProfile(nextBoatId);
+      camCtrl.setBoatId(nextBoatId);
       ocean.setBoatClass(getBoatSpec(nextBoatId).rigType === 'fife15mr');
       await boat.switchBoat(nextBoatId);
       hud.setBoatSelection(nextBoatId);

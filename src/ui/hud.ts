@@ -719,6 +719,14 @@ export class NauticalHud {
                     <button type="button" class="boat-choice" data-boat="pen-duick"></button>
                   </div>
                 </div>
+                <div class="boat-class-group boat-class-divers">
+                  <div class="boat-class-head">
+                    <span class="boat-class-title lbl-boat-class-divers"></span>
+                  </div>
+                  <div class="boat-switch-row boat-switch-2col boat-switch-multi">
+                    <button type="button" class="boat-choice" data-boat="duyfken"></button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -871,6 +879,7 @@ export class NauticalHud {
               <button type="button" class="wc-class-tab active" data-class="fastnet" role="tab"></button>
               <button type="button" class="wc-class-tab" data-class="schooners" role="tab"></button>
               <button type="button" class="wc-class-tab wc-class-tab-fife" data-class="fife" role="tab"></button>
+              <button type="button" class="wc-class-tab wc-class-tab-divers" data-class="divers" role="tab"></button>
             </div>
             <button type="button" class="wc-dock-controls-hint btn-wc-controls-hint"></button>
           </div>
@@ -903,6 +912,14 @@ export class NauticalHud {
                 <button type="button" class="boat-choice" data-boat="tuiga"></button>
                 <button type="button" class="boat-choice" data-boat="lady-anne"></button>
                 <button type="button" class="boat-choice" data-boat="pen-duick"></button>
+              </div>
+            </div>
+            <div class="boat-class-group boat-class-divers" data-class="divers">
+              <div class="boat-class-head">
+                <span class="boat-class-title lbl-boat-class-divers"></span>
+              </div>
+              <div class="boat-switch-row boat-switch-2col boat-switch-welcome">
+                <button type="button" class="boat-choice" data-boat="duyfken"></button>
               </div>
             </div>
           </div>
@@ -1529,6 +1546,8 @@ export class NauticalHud {
     if (tabSchooners) tabSchooners.textContent = tr('Goélettes · 2 mâts (3)', 'Schooners · 2 Masts (3)');
     const tabFife = this.welcomeEl.querySelector<HTMLButtonElement>('.wc-class-tab[data-class="fife"]');
     if (tabFife) tabFife.textContent = tr('⚡ Classe Fife · 15m JI (3)', '⚡ Fife 15m JI Class (3)');
+    const tabDivers = this.welcomeEl.querySelector<HTMLButtonElement>('.wc-class-tab[data-class="divers"]');
+    if (tabDivers) tabDivers.textContent = tr('⚓ Divers · Tall Ships (1)', '⚓ Misc · Tall Ships (1)');
 
     const ctrlGrid = this.welcomeEl.querySelector('.wc-ctrl-grid');
     if (ctrlGrid) {
@@ -1867,11 +1886,17 @@ export class NauticalHud {
 
     this.welcomeEl.querySelectorAll<HTMLButtonElement>('.wc-class-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
-        const cls = tab.dataset.class as 'fastnet' | 'schooners' | 'fife' | undefined;
+        const cls = tab.dataset.class as 'fastnet' | 'schooners' | 'fife' | 'divers' | undefined;
         if (!cls) return;
         this.setWelcomeClassTab(cls);
         const firstBoat: BoatId =
-          cls === 'schooners' ? 'la-goleta' : cls === 'fife' ? 'tuiga' : 'tally-ho';
+          cls === 'schooners'
+            ? 'la-goleta'
+            : cls === 'fife'
+              ? 'tuiga'
+              : cls === 'divers'
+                ? 'duyfken'
+                : 'tally-ho';
         if (this.boatIdToWelcomeClass(this.selectedBoatId) !== cls) {
           void this.selectBoatFromUI(firstBoat);
         }
@@ -3070,17 +3095,20 @@ export class NauticalHud {
     }
   }
 
-  private boatIdToWelcomeClass(boatId: BoatId): 'fastnet' | 'schooners' | 'fife' {
+  private boatIdToWelcomeClass(boatId: BoatId): 'fastnet' | 'schooners' | 'fife' | 'divers' {
     if (boatId === 'la-goleta' || boatId === 'johanna-lucretia' || boatId === 'la-belle-poule') {
       return 'schooners';
     }
     if (boatId === 'tuiga' || boatId === 'lady-anne' || boatId === 'pen-duick') {
       return 'fife';
     }
+    if (boatId === 'duyfken') {
+      return 'divers';
+    }
     return 'fastnet';
   }
 
-  private setWelcomeClassTab(cls: 'fastnet' | 'schooners' | 'fife') {
+  private setWelcomeClassTab(cls: 'fastnet' | 'schooners' | 'fife' | 'divers') {
     this.welcomeEl.querySelectorAll<HTMLButtonElement>('.wc-class-tab').forEach((tab) => {
       const isAct = tab.dataset.class === cls;
       tab.classList.toggle('active', isAct);
@@ -3202,6 +3230,21 @@ export class NauticalHud {
           <path d="M56.5 4 L23 21 L58.8 37 Z"/>
           <path d="M58.8 32 L91 87 L63 87 Z"/>
           <path d="M58.2 11 L108 85 L93 87 Z"/>
+        </svg>`;
+      case 'duyfken':
+        // 1606 Dutch VOC Jacht (3-masted square-rigger): high poop deck, steep bowsprit + spritsail, fore & main courses + topsails, mizzen lateen
+        return `<svg class="boat-rig-svg" viewBox="0 0 116 104" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 94 L83 94 C89 94 92 89 94 83 L76 85 L44 85 L22 76 L16 78 C17 85 17.5 90 18 94 Z"/>
+          <path d="M90 83 L112 64"/>
+          <line x1="29" y1="81" x2="27" y2="38"/>
+          <line x1="56" y1="85" x2="55" y2="10"/>
+          <line x1="80" y1="84" x2="79" y2="18"/>
+          <path d="M94 74 L108 74 L106 85 L92 85 Z"/>
+          <path d="M68 48 L90 48 L91 71 L67 71 Z"/>
+          <path d="M71 25 L87 25 L88 43 L70 43 Z"/>
+          <path d="M41 44 L69 44 L70 72 L40 72 Z"/>
+          <path d="M45 18 L65 18 L66 38 L44 38 Z"/>
+          <path d="M36 42 L13 69 L28 73 Z"/>
         </svg>`;
     }
   }
@@ -3337,6 +3380,9 @@ export class NauticalHud {
     this.root.querySelectorAll('.lbl-boat-class-fife').forEach((el) => {
       el.textContent = tr('Classe 15 m JI & Plans Fife · Pur-sang de régate', '15m JI & Fife Class · Racing Cutters');
     });
+    this.root.querySelectorAll('.lbl-boat-class-divers').forEach((el) => {
+      el.textContent = tr('Divers · Tall Ships & Insolites', 'Misc · Tall Ships & Curiosities');
+    });
     this.root.querySelectorAll('.lbl-boat-class-badge').forEach((el) => {
       el.textContent = tr('⚡ RÉGATE / PERF', '⚡ RACING CLASS');
     });
@@ -3448,6 +3494,14 @@ export class NauticalHud {
           'Cotre à barre franche dessiné par William Fife III en 1898. Sauvé et restauré par Éric Tabarly, il incarne la légende de la voile française et brille par sa vivacité au près.',
         historyEn:
           'Tiller-steered cutter designed by William Fife III in 1898. Saved and restored by Éric Tabarly, this French sailing icon excels with razor-sharp upwind agility.',
+      },
+      duyfken: {
+        loa: '20,0 m (66 ft)',
+        sailArea: '220 m²',
+        historyFr:
+          'Jacht néerlandais à 3 mâts et voiles carrées de la VOC (1606), premier navire européen à atteindre les côtes de l’Australie sous le commandement de Willem Janszoon. Puissant au portant sous ses 6 voiles.',
+        historyEn:
+          '1606 Dutch VOC 3-masted square-rigged jacht, the first European vessel to chart the coast of Australia under Willem Janszoon. A commanding offwind tall ship with 6 working sails.',
       },
     };
     const meta = metaByBoat[boatId];

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RIG } from '../boat/rigConstants';
+import { BoatId } from '../boat/boatCatalog';
 import { SailingState } from '../physics/sailingPhysics';
 import { getTerrainHeight } from '../world/terrainData';
 
@@ -21,6 +22,22 @@ export class CameraController {
   private blend = 0; // 0 = HELM, 1 = OVERLOOK
   private helmSideX = 0.44;
   private helmSideInitialized = false;
+  private helmSideMax = 0.44;
+  private helmEyeY: number = RIG.helmEyePos[1];
+  private helmEyeZ: number = RIG.helmEyePos[2];
+
+  public setBoatId(boatId: BoatId) {
+    if (boatId === 'duyfken') {
+      // Stand directly behind Duyfken's spoked ship's wheel & brass compass binnacle on the quarterdeck
+      this.helmEyeY = 4.22;
+      this.helmEyeZ = 5.32;
+      this.helmSideMax = 0.16;
+    } else {
+      this.helmEyeY = RIG.helmEyePos[1];
+      this.helmEyeZ = RIG.helmEyePos[2];
+      this.helmSideMax = 0.44;
+    }
+  }
   private readonly currentPos = new THREE.Vector3();
   private readonly currentLook = new THREE.Vector3();
   private initialized = false;
@@ -75,7 +92,7 @@ export class CameraController {
     // 1. Compute Helm camera world position & look target
     // Shift smoothly in boat-local space to windward side of cockpit for better forward sightlines
     const windwardSign = s.tack === 'STARBOARD' ? 1 : -1;
-    const targetSideX = windwardSign * 0.44;
+    const targetSideX = windwardSign * this.helmSideMax;
     if (!this.helmSideInitialized) {
       this.helmSideX = targetSideX;
       this.helmSideInitialized = true;
@@ -84,8 +101,8 @@ export class CameraController {
     }
     const helmLocalPos = new THREE.Vector3(
       this.helmSideX,
-      RIG.helmEyePos[1],
-      RIG.helmEyePos[2]
+      this.helmEyeY,
+      this.helmEyeZ
     );
     const helmWorldPos = helmLocalPos.clone().applyMatrix4(boatRoot.matrixWorld);
     // Keep windward helmsman eye safely above the sea even during a 75° knockdown in steep waves
