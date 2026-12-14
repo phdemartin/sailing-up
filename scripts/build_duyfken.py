@@ -112,35 +112,115 @@ def make_plank_image(
 
 
 def make_dutch_frieze_image():
-    """Generates Duyfken's iconic upper bulwark painted Dutch red-white-blue frieze with timber frames."""
-    w, h = 256, 128
+    """Exact 3-band Duyfken frieze:
+    - Top white band with CLOSELY spaced dark-blue/red blocks
+    - Pure solid WHITE middle band (zero squares!)
+    - Bottom white band with WIDER-spaced dark-blue/red blocks
+    Separated by thin crimson horizontal moldings."""
+    w, h = 512, 128
     img = bpy.data.images.new(name="DuyfFriezeTex", width=w, height=h, alpha=True)
     px = [0.0] * (w * h * 4)
     for y in range(h):
-        vf = y / h
+        vf = y / h  # 0 = bottom, 1 = top
         for x in range(w):
-            # Subtle vertical oak frame ribs dividing the painted frieze
-            in_rib = (x % 32) < 3
-            if in_rib:
-                r, g, b = (0.36, 0.22, 0.10)
-            elif vf < 0.22:
-                # Warm white lower band
-                r, g, b = (0.86, 0.83, 0.76)
-            elif vf < 0.58:
-                # Dutch maritime blue center band
-                r, g, b = (0.12, 0.24, 0.44)
-            elif vf < 0.86:
-                # Dutch vermilion red upper band
-                r, g, b = (0.64, 0.14, 0.11)
+            # Top band: closely spaced blocks (period 28 px)
+            p_top = x % 28
+            top_dark = p_top < 7
+            top_red = 7 <= p_top < 12
+
+            # Bottom band: wider-spaced blocks (period 76 px)
+            p_bot = x % 76
+            bot_dark = p_bot < 9
+            bot_red = 9 <= p_bot < 16
+
+            if vf < 0.08 or (0.31 <= vf < 0.37) or (0.58 <= vf < 0.64):
+                # Thin crisp crimson-red horizontal framing moldings
+                r, g, b = (0.68, 0.13, 0.10)
+            elif vf >= 0.92:
+                # Warm oak/ochre top caprail edge
+                r, g, b = (0.34, 0.21, 0.10)
+            elif vf >= 0.64:
+                # UPPER BAND: white with closely spaced dark-navy & crimson squares
+                if top_dark:
+                    r, g, b = (0.07, 0.14, 0.28)
+                elif top_red:
+                    r, g, b = (0.66, 0.13, 0.10)
+                else:
+                    r, g, b = (0.94, 0.92, 0.87)
+            elif vf >= 0.37:
+                # MIDDLE BAND: pure clean solid WHITE stripe with ZERO squares!
+                r, g, b = (0.95, 0.93, 0.88)
             else:
-                # Dark oak cap molding
-                r, g, b = (0.28, 0.16, 0.08)
-            grain = 0.03 * math.sin(x * 0.18 + y * 0.35)
+                # LOWER BAND: white with wider-spaced dark-navy & crimson squares
+                if bot_dark:
+                    r, g, b = (0.07, 0.14, 0.28)
+                elif bot_red:
+                    r, g, b = (0.66, 0.13, 0.10)
+                else:
+                    r, g, b = (0.94, 0.92, 0.87)
+
+            grain = 0.018 * math.sin(x * 0.24 + y * 0.40)
             idx = (y * w + x) * 4
             px[idx] = max(0.0, min(1.0, r + grain))
             px[idx + 1] = max(0.0, min(1.0, g + grain))
             px[idx + 2] = max(0.0, min(1.0, b + grain))
             px[idx + 3] = 1.0
+    img.pixels.foreach_set(px)
+    img.pack()
+    return img
+
+
+def make_escutcheon_image():
+    """Generates Duyfken's painted Dutch heraldic stern shield escutcheon (Photo 1 & 4)."""
+    w, h = 128, 128
+    img = bpy.data.images.new(name="DuyfEscutcheonTex", width=w, height=h, alpha=True)
+    px = [0.0] * (w * h * 4)
+    for y in range(h):
+        ny = (y / h) * 2.0 - 1.0
+        for x in range(w):
+            nx = (x / w) * 2.0 - 1.0
+            # Shield silhouette
+            in_border = abs(nx) > 0.78 or ny > 0.82 or ny < -0.82
+            if in_border:
+                r, g, b = (0.76, 0.56, 0.18)  # gilded scrollwork frame
+            elif ny > 0.15:
+                # Upper blue sky with white dove / crest
+                r, g, b = (0.16, 0.34, 0.56)
+                if math.hypot(nx * 1.4, (ny - 0.48) * 2.2) < 0.34:
+                    r, g, b = (0.92, 0.90, 0.86)
+            else:
+                # Lower heraldic shield quarters (silver-grey & crimson with black lion/fleur)
+                r, g, b = (0.78, 0.78, 0.74) if (nx * ny) >= 0 else (0.62, 0.14, 0.11)
+                if math.hypot(nx * 1.6, (ny + 0.32) * 1.4) < 0.26:
+                    r, g, b = (0.20, 0.16, 0.12)
+            idx = (y * w + x) * 4
+            px[idx], px[idx + 1], px[idx + 2], px[idx + 3] = r, g, b, 1.0
+    img.pixels.foreach_set(px)
+    img.pack()
+    return img
+
+
+def make_dove_arch_image():
+    """Generates the painted blue-sky & white Little Dove ('Duyfken') medallion at the very peak of the stern arch (Photo 1)."""
+    w, h = 128, 64
+    img = bpy.data.images.new(name="DuyfDoveArchTex", width=w, height=h, alpha=True)
+    px = [0.0] * (w * h * 4)
+    for y in range(h):
+        ny = (y / h) * 2.0 - 1.0
+        for x in range(w):
+            nx = (x / w) * 2.0 - 1.0
+            # Sky blue background with golden rim and white flying dove
+            if abs(nx) > 0.88 or abs(ny) > 0.84:
+                r, g, b = (0.80, 0.60, 0.18)
+            else:
+                r, g, b = (0.14, 0.36, 0.62)
+                # Stylized white dove body + wings
+                if math.hypot((nx - 0.05) * 1.4, (ny + 0.05) * 2.2) < 0.34 or (
+                    abs(nx + 0.18) < 0.28 and abs(ny - 0.18) < 0.22
+                ):
+                    r, g, b = (0.95, 0.94, 0.90)
+            idx = (y * w + x) * 4
+            px[idx], px[idx + 1], px[idx + 2], px[idx + 3] = r, g, b, 1.0
     img.pixels.foreach_set(px)
     img.pack()
     return img
@@ -180,10 +260,10 @@ def make_compass_image():
 
 
 def make_duyfken_materials():
-    # Warm golden-honey oiled Dutch oak matching real Duyfken replica photos!
+    # Warm sunlit golden-honey oiled Dutch oak matching real Duyfken Photo 2!
     oak_img = make_plank_image(
         "DuyfOakPlanksTex", 512, 512,
-        base_rgb=(0.54, 0.35, 0.175), seam_rgb=(0.14, 0.085, 0.042),
+        base_rgb=(0.62, 0.42, 0.21), seam_rgb=(0.16, 0.10, 0.05),
         n_planks=18, horizontal=True, seed=1606, treenails=True
     )
     deck_img = make_plank_image(
@@ -192,19 +272,24 @@ def make_duyfken_materials():
         n_planks=22, horizontal=False, seed=1607, treenails=True
     )
     frieze_img = make_dutch_frieze_image()
+    escutcheon_img = make_escutcheon_image()
+    dove_img = make_dove_arch_image()
     spruce_img = make_plank_image(
         "DuyfSpruceTex", 256, 256,
-        base_rgb=(0.52, 0.34, 0.16), seam_rgb=(0.34, 0.21, 0.095),
+        base_rgb=(0.56, 0.37, 0.18), seam_rgb=(0.36, 0.22, 0.10),
         n_planks=6, horizontal=False, seed=1609, treenails=False
     )
     compass_img = make_compass_image()
 
     mats = {}
-    mats["oak_hull"] = th.make_mat("DuyfOakHull", (0.54, 0.35, 0.175, 1.0), roughness=0.62, image=oak_img)
+    mats["oak_hull"] = th.make_mat("DuyfOakHull", (0.62, 0.42, 0.21, 1.0), roughness=0.60, image=oak_img)
     mats["oak_dark"] = th.make_mat("DuyfOakDark", (0.24, 0.145, 0.075, 1.0), roughness=0.68)
-    mats["antifoul"] = th.make_mat("DuyfAntifoul", (0.22, 0.12, 0.075, 1.0), roughness=0.76)
+    # Historically authentic 17th-century Dutch white-tallow ("wit") antifouling bottom (Photo 1 & 4!)
+    mats["antifoul"] = th.make_mat("DuyfAntifoul", (0.85, 0.83, 0.77, 1.0), roughness=0.72)
     mats["tar_wale"] = th.make_mat("DuyfTarWale", (0.14, 0.088, 0.048, 1.0), roughness=0.66)
-    mats["dutch_frieze"] = th.make_mat("DuyfDutchFrieze", (0.85, 0.85, 0.85, 1.0), roughness=0.56, image=frieze_img)
+    mats["dutch_frieze"] = th.make_mat("DuyfDutchFrieze", (0.95, 0.95, 0.95, 1.0), roughness=0.52, image=frieze_img)
+    mats["escutcheon"] = th.make_mat("DuyfEscutcheon", (0.95, 0.95, 0.95, 1.0), roughness=0.48, image=escutcheon_img)
+    mats["dove_arch"] = th.make_mat("DuyfDoveArch", (0.95, 0.95, 0.95, 1.0), roughness=0.48, image=dove_img)
     mats["dutch_green"] = th.make_mat("DuyfDutchGreen", (0.14, 0.28, 0.18, 1.0), roughness=0.58)
     mats["dutch_ochre"] = th.make_mat("DuyfDutchOchre", (0.76, 0.56, 0.20, 1.0), roughness=0.42, metallic=0.22)
     mats["dutch_red"] = th.make_mat("DuyfDutchRed", (0.52, 0.095, 0.068, 1.0), roughness=0.56)
@@ -236,11 +321,19 @@ def duyf_half_beam(y: float) -> float:
 
 
 def duyf_sheer_z(y: float) -> float:
+    """ONE completely smooth, continuous sweeping sheer curve for the main oak hull & wales (ZERO kinks!)."""
     t = max(0.0, min(1.0, (y - Y_STERN) / (Y_BOW - Y_STERN)))
-    waist = 2.15
-    aft_castle = 2.52 * (smoothstep(0.56, 0.0, t) ** 1.22)
-    fwd_sheer = 0.96 * (smoothstep(0.62, 1.0, t) ** 1.45)
-    return waist + aft_castle + fwd_sheer
+    # Smooth parabolic Dutch sheer: ~3.90m at stern (t=0), dipping smoothly to ~2.12m in waist (t=0.58), rising to ~2.92m at bow (t=1)
+    aft_rise = 1.78 * ((max(0.0, 0.62 - t) / 0.62) ** 1.65)
+    fwd_rise = 0.80 * ((max(0.0, t - 0.58) / 0.42) ** 1.70)
+    return 2.12 + aft_rise + fwd_rise
+
+
+def duyf_castle_top_z(y: float) -> float:
+    """Clean STRAIGHT rising top line of the quarterdeck/poop white-frieze superstructure (y in [-8.80..-1.65])."""
+    t = max(0.0, min(1.0, (y - Y_STERN) / (-1.65 - Y_STERN)))
+    # Straight line from 4.96m at stern (t=0) down to 3.04m at the crisp quarterdeck step (t=1, y=-1.65)
+    return 4.96 * (1.0 - t) + 3.04 * t
 
 
 def duyf_keel_z(t: float) -> float:
@@ -252,16 +345,18 @@ def duyf_keel_z(t: float) -> float:
 
 
 def duyf_hull_w(y: float, u: float) -> float:
+    """Half-width for the smooth main hull (u in 0..1) and stern castle extension (u > 1)."""
     t = max(0.0, min(1.0, (y - Y_STERN) / (Y_BOW - Y_STERN)))
     hb = duyf_half_beam(y)
     if u < 0.08:
         return hb * (u / 0.08) * 0.30
-    if u < 0.54:
-        v = (u - 0.08) / 0.46
+    if u < 0.52:
+        v = (u - 0.08) / 0.44
         return hb * (0.30 + 0.70 * (math.sin(v * math.pi * 0.5) ** 0.75))
-    v = (u - 0.54) / 0.46
-    tumble = 0.31 * (1.0 - 0.48 * smoothstep(0.35, 0.95, t))
-    return hb * (1.0 - tumble * (v ** 1.26))
+    # Smooth, continuous Dutch tumblehome (no sudden kink!)
+    v = (u - 0.52) / 0.48
+    tumble = 0.44 * (1.0 - 0.58 * smoothstep(0.18, 0.85, t))
+    return max(0.45, hb * (1.0 - tumble * (v ** 1.18)))
 
 
 def smooth_obj(obj):
@@ -283,6 +378,27 @@ def add_box(name, loc, size, mat, rot=(0.0, 0.0, 0.0)):
     obj.scale = size
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     obj.data.materials.append(mat)
+    return obj
+
+
+def add_stern_plaque(name, y_pos, z_center, width, height, mat):
+    """Creates a clean upright planar plaque facing -Y (aft) with exact upright 0..1 UVs."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    hw, hh = width * 0.5, height * 0.5
+    v0 = bm.verts.new((-hw, y_pos, z_center - hh))
+    v1 = bm.verts.new((hw, y_pos, z_center - hh))
+    v2 = bm.verts.new((hw, y_pos, z_center + hh))
+    v3 = bm.verts.new((-hw, y_pos, z_center + hh))
+    f = bm.faces.new((v0, v1, v2, v3))
+    for loop, uv in zip(f.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+        loop[uv_layer].uv = uv
+    mesh = bpy.data.meshes.new(name + "Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(mat)
+    bpy.context.collection.objects.link(obj)
     return obj
 
 
@@ -351,7 +467,8 @@ def build_duyfken_hull(mats):
         stbd_grid.append(s_row)
 
     bm.verts.ensure_lookup_table()
-    # Material indices: 0 = oak_hull, 1 = antifoul, 2 = dutch_frieze (red-white-blue!), 3 = dutch_ochre, 4 = tar_wale
+    # Material indices: 0 = oak_hull, 1 = antifoul, 2 = dutch_frieze, 3 = dutch_ochre, 4 = tar_wale
+    # Main hull is 100% SMOOTH continuous oak planking + white tallow bottom (ZERO kinks!)
     for i in range(n_y):
         t0 = i / n_y
         t1 = (i + 1) / n_y
@@ -361,36 +478,23 @@ def build_duyfken_hull(mats):
             f1 = bm.faces.new((stbd_grid[i][j], stbd_grid[i + 1][j], stbd_grid[i + 1][j + 1], stbd_grid[i][j + 1]))
             f2 = bm.faces.new((port_grid[i][j], port_grid[i][j + 1], port_grid[i + 1][j + 1], port_grid[i + 1][j]))
             u_mid = (j + 0.5) / n_u
-            t_mid = (i + 0.5) / n_y
-            if u_mid < 0.34:
-                m_idx = 1
-            elif u_mid >= 0.86 and t_mid < 0.56:
-                m_idx = 2  # Iconic red-white-blue painted Dutch frieze on quarterdeck & poop!
-            else:
-                m_idx = 0  # Warm honey-gold weathered Dutch oak planking
+            m_idx = 1 if u_mid < 0.34 else 0
             f1.material_index = m_idx
             f2.material_index = m_idx
 
-            if m_idx == 2:
-                # Map frieze cleanly vertically from 0..1 across the upper band (u in 0.86..1.0)
-                fv0 = max(0.0, min(1.0, (u0 - 0.86) / 0.14))
-                fv1 = max(0.0, min(1.0, (u1 - 0.86) / 0.14))
-                uv_s = ((t0 * 4.5, fv0), (t1 * 4.5, fv0), (t1 * 4.5, fv1), (t0 * 4.5, fv1))
-                uv_p = ((t0 * 4.5, fv0), (t0 * 4.5, fv1), (t1 * 4.5, fv1), (t1 * 4.5, fv0))
-            else:
-                uv_s = ((t0 * 2.8, u0 * 1.5), (t1 * 2.8, u0 * 1.5), (t1 * 2.8, u1 * 1.5), (t0 * 2.8, u1 * 1.5))
-                uv_p = ((t0 * 2.8, u0 * 1.5), (t0 * 2.8, u1 * 1.5), (t1 * 2.8, u1 * 1.5), (t1 * 2.8, u0 * 1.5))
+            uv_s = ((t0 * 2.8, u0 * 1.5), (t1 * 2.8, u0 * 1.5), (t1 * 2.8, u1 * 1.5), (t0 * 2.8, u1 * 1.5))
+            uv_p = ((t0 * 2.8, u0 * 1.5), (t0 * 2.8, u1 * 1.5), (t1 * 2.8, u1 * 1.5), (t1 * 2.8, u0 * 1.5))
             for loop, uv in zip(f1.loops, uv_s):
                 loop[uv_layer].uv = uv
             for loop, uv in zip(f2.loops, uv_p):
                 loop[uv_layer].uv = uv
 
-    # Close flat decorated Dutch stern transom at i = 0
+    # Close lower oak stern transom at i = 0
     for j in range(n_u):
         u0, u1 = j / n_u, (j + 1) / n_u
         ft = bm.faces.new((port_grid[0][j], stbd_grid[0][j], stbd_grid[0][j + 1], port_grid[0][j + 1]))
         u_mid = (j + 0.5) / n_u
-        ft.material_index = 4 if u_mid > 0.62 else 0
+        ft.material_index = 4 if u_mid > 0.72 else 0
         for loop, uv in zip(ft.loops, ((0.0, u0 * 1.3), (0.85, u0 * 1.3), (0.85, u1 * 1.3), (0.0, u1 * 1.3))):
             loop[uv_layer].uv = uv
 
@@ -409,6 +513,145 @@ def build_duyfken_hull(mats):
         obj.data.materials.append(mats[m_key])
     bpy.context.collection.objects.link(obj)
     smooth_obj(obj)
+
+    # =========================================================================
+    # SEPARATE STERN CASTLE / QUARTERDECK WHITE-FRIEZE SUPERSTRUCTURE!
+    # Sits cleanly ON TOP of the smooth oak hull from y=-8.80 to y=-1.65 with a
+    # RAZOR-SHARP 90-degree step and 100% straight top rail (ZERO twisted planks!)
+    # =========================================================================
+    bm_sc = bmesh.new()
+    uv_sc = bm_sc.loops.layers.uv.new("UVMap")
+    sc_steps = 18
+    sc_ys = [Y_STERN + (-1.65 - Y_STERN) * (i / sc_steps) for i in range(sc_steps + 1)]
+    sc_p_bot, sc_p_top = [], []
+    sc_s_bot, sc_s_top = [], []
+    sc_pin_bot, sc_pin_top = [], []
+    sc_sin_bot, sc_sin_top = [], []
+    for i, yy in enumerate(sc_ys):
+        z_bot = duyf_sheer_z(yy) - 0.04
+        z_top = duyf_castle_top_z(yy)
+        t_h = max(0.0, min(1.0, (yy - Y_STERN) / (Y_BOW - Y_STERN)))
+        kz_h = duyf_keel_z(t_h)
+        u_top = 1.0 + (z_top - z_bot) / max(1.0, z_bot - kz_h)
+        w_bot = duyf_hull_w(yy, 1.0)
+        w_top = duyf_hull_w(yy, u_top)
+        sc_p_bot.append(bm_sc.verts.new((-w_bot, yy, z_bot)))
+        sc_p_top.append(bm_sc.verts.new((-w_top, yy, z_top)))
+        sc_s_bot.append(bm_sc.verts.new((w_bot, yy, z_bot)))
+        sc_s_top.append(bm_sc.verts.new((w_top, yy, z_top)))
+        # Inner red lining of the stern castle bulwark
+        sc_pin_bot.append(bm_sc.verts.new((-(w_bot - 0.14), yy, z_bot)))
+        sc_pin_top.append(bm_sc.verts.new((-(w_top - 0.14), yy, z_top)))
+        sc_sin_bot.append(bm_sc.verts.new(((w_bot - 0.14), yy, z_bot)))
+        sc_sin_top.append(bm_sc.verts.new(((w_top - 0.14), yy, z_top)))
+
+    # Material indices on SternCastle: 0 = dutch_frieze, 1 = dutch_red (inner), 2 = oak_dark (cap/transom)
+    for i in range(sc_steps):
+        u0 = (i / sc_steps) * 2.2
+        u1 = ((i + 1) / sc_steps) * 2.2
+        # Outer frieze panels (stbd & port)
+        fs = bm_sc.faces.new((sc_s_bot[i], sc_s_bot[i + 1], sc_s_top[i + 1], sc_s_top[i]))
+        fp = bm_sc.faces.new((sc_p_bot[i], sc_p_top[i], sc_p_top[i + 1], sc_p_bot[i + 1]))
+        fs.material_index = 0
+        fp.material_index = 0
+        for loop, uv in zip(fs.loops, ((u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0))):
+            loop[uv_sc].uv = uv
+        for loop, uv in zip(fp.loops, ((u0, 0.0), (u0, 1.0), (u1, 1.0), (u1, 0.0))):
+            loop[uv_sc].uv = uv
+        # Inner red bulwark lining
+        fi_s = bm_sc.faces.new((sc_sin_bot[i], sc_sin_top[i], sc_sin_top[i + 1], sc_sin_bot[i + 1]))
+        fi_p = bm_sc.faces.new((sc_pin_bot[i], sc_pin_bot[i + 1], sc_pin_top[i + 1], sc_pin_top[i]))
+        fi_s.material_index = 1
+        fi_p.material_index = 1
+        # Top cap edge
+        ft_s = bm_sc.faces.new((sc_s_top[i], sc_s_top[i + 1], sc_sin_top[i + 1], sc_sin_top[i]))
+        ft_p = bm_sc.faces.new((sc_p_top[i], sc_pin_top[i], sc_pin_top[i + 1], sc_p_top[i + 1]))
+        ft_s.material_index = 2
+        ft_p.material_index = 2
+
+    # Crisp 90-degree vertical forward step caps at y = -1.65 (i = sc_steps)
+    fc_s = bm_sc.faces.new((sc_s_bot[-1], sc_sin_bot[-1], sc_sin_top[-1], sc_s_top[-1]))
+    fc_p = bm_sc.faces.new((sc_p_bot[-1], sc_p_top[-1], sc_pin_top[-1], sc_pin_bot[-1]))
+    fc_s.material_index = 2
+    fc_p.material_index = 2
+    # Upper stern transom wall closing the pointed castle at y = -8.80 (i = 0)
+    f_tr = bm_sc.faces.new((sc_p_bot[0], sc_s_bot[0], sc_s_top[0], sc_p_top[0]))
+    f_tr.material_index = 2
+
+    bmesh.ops.recalc_face_normals(bm_sc, faces=bm_sc.faces)
+    sc_mesh = bpy.data.meshes.new("DuyfkenSternCastleMesh")
+    bm_sc.to_mesh(sc_mesh)
+    bm_sc.free()
+    sc_obj = bpy.data.objects.new("DuyfkenSternCastle", sc_mesh)
+    sc_obj.data.materials.append(mats["dutch_frieze"])
+    sc_obj.data.materials.append(mats["dutch_red"])
+    sc_obj.data.materials.append(mats["tar_wale"])
+    bpy.context.collection.objects.link(sc_obj)
+
+    # =========================================================================
+    # SEPARATE FORECASTLE (CHÂTEAU AVANT) WITH MATCHING WHITE FRIEZE (Photos 1-3!)
+    # Sits cleanly ON TOP of the smooth oak hull from y=+3.35 to y=+7.45!
+    # =========================================================================
+    bm_fc = bmesh.new()
+    uv_fc = bm_fc.loops.layers.uv.new("UVMap")
+    fc_steps = 10
+    fc_ys = [3.35 + (7.45 - 3.35) * (i / fc_steps) for i in range(fc_steps + 1)]
+    fc_p_bot, fc_p_top = [], []
+    fc_s_bot, fc_s_top = [], []
+    fc_pin_bot, fc_pin_top = [], []
+    fc_sin_bot, fc_sin_top = [], []
+    for i, yy in enumerate(fc_ys):
+        frac = i / fc_steps
+        z_bot = duyf_sheer_z(yy) - 0.04
+        z_top = z_bot + 0.68 + 0.14 * frac
+        t_h = max(0.0, min(1.0, (yy - Y_STERN) / (Y_BOW - Y_STERN)))
+        kz_h = duyf_keel_z(t_h)
+        u_top = 1.0 + (z_top - z_bot) / max(1.0, z_bot - kz_h)
+        w_bot = duyf_hull_w(yy, 1.0)
+        w_top = duyf_hull_w(yy, u_top)
+        fc_p_bot.append(bm_fc.verts.new((-w_bot, yy, z_bot)))
+        fc_p_top.append(bm_fc.verts.new((-w_top, yy, z_top)))
+        fc_s_bot.append(bm_fc.verts.new((w_bot, yy, z_bot)))
+        fc_s_top.append(bm_fc.verts.new((w_top, yy, z_top)))
+        fc_pin_bot.append(bm_fc.verts.new((-(w_bot - 0.14), yy, z_bot)))
+        fc_pin_top.append(bm_fc.verts.new((-(w_top - 0.14), yy, z_top)))
+        fc_sin_bot.append(bm_fc.verts.new(((w_bot - 0.14), yy, z_bot)))
+        fc_sin_top.append(bm_fc.verts.new(((w_top - 0.14), yy, z_top)))
+
+    for i in range(fc_steps):
+        u0 = (i / fc_steps) * 1.15
+        u1 = ((i + 1) / fc_steps) * 1.15
+        fs = bm_fc.faces.new((fc_s_bot[i], fc_s_bot[i + 1], fc_s_top[i + 1], fc_s_top[i]))
+        fp = bm_fc.faces.new((fc_p_bot[i], fc_p_top[i], fc_p_top[i + 1], fc_p_bot[i + 1]))
+        fs.material_index = 0
+        fp.material_index = 0
+        for loop, uv in zip(fs.loops, ((u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0))):
+            loop[uv_fc].uv = uv
+        for loop, uv in zip(fp.loops, ((u0, 0.0), (u0, 1.0), (u1, 1.0), (u1, 0.0))):
+            loop[uv_fc].uv = uv
+        fi_s = bm_fc.faces.new((fc_sin_bot[i], fc_sin_top[i], fc_sin_top[i + 1], fc_sin_bot[i + 1]))
+        fi_p = bm_fc.faces.new((fc_pin_bot[i], fc_pin_bot[i + 1], fc_pin_top[i + 1], fc_pin_top[i]))
+        fi_s.material_index = 1
+        fi_p.material_index = 1
+        ft_s = bm_fc.faces.new((fc_s_top[i], fc_s_top[i + 1], fc_sin_top[i + 1], fc_sin_top[i]))
+        ft_p = bm_fc.faces.new((fc_p_top[i], fc_pin_top[i], fc_pin_top[i + 1], fc_p_top[i + 1]))
+        ft_s.material_index = 2
+        ft_p.material_index = 2
+
+    # Crisp 90-degree aft step caps at y = +3.35 (i = 0) & forward beakhead bulkhead at y = +7.45 (i = fc_steps)
+    bm_fc.faces.new((fc_s_bot[0], fc_s_top[0], fc_sin_top[0], fc_sin_bot[0])).material_index = 2
+    bm_fc.faces.new((fc_p_bot[0], fc_pin_bot[0], fc_pin_top[0], fc_p_top[0])).material_index = 2
+    bm_fc.faces.new((fc_p_bot[-1], fc_s_bot[-1], fc_s_top[-1], fc_p_top[-1])).material_index = 2
+
+    bmesh.ops.recalc_face_normals(bm_fc, faces=bm_fc.faces)
+    fc_mesh = bpy.data.meshes.new("DuyfkenForeCastleMesh")
+    bm_fc.to_mesh(fc_mesh)
+    bm_fc.free()
+    fc_obj = bpy.data.objects.new("DuyfkenForeCastle", fc_mesh)
+    fc_obj.data.materials.append(mats["dutch_frieze"])
+    fc_obj.data.materials.append(mats["dutch_red"])
+    fc_obj.data.materials.append(mats["tar_wale"])
+    bpy.context.collection.objects.link(fc_obj)
 
     # Inner bulwark lining (deep Dutch red)
     bm_in = bmesh.new()
@@ -439,12 +682,11 @@ def build_duyfken_hull(mats):
     in_obj.data.materials.append(mats["dutch_red"])
     bpy.context.collection.objects.link(in_obj)
 
-    # 3 crisp projecting dark oak rubbing wales + sheer rail + oak caprail
-    add_curved_strake("LowerWale", 0.42, 0.085, 0.15, mats["tar_wale"])
-    add_curved_strake("MidWale", 0.53, 0.080, 0.14, mats["tar_wale"])
-    add_curved_strake("UpperWale", 0.65, 0.070, 0.12, mats["oak_dark"])
-    add_curved_strake("FriezeBottomRail", 0.855, 0.065, 0.08, mats["oak_dark"], y_start=Y_STERN, y_end=0.8)
-    add_curved_strake("BulwarkCaprail", 0.995, 0.085, 0.14, mats["oak_dark"])
+    # 3 crisp projecting dark oak rubbing wales following the 100% SMOOTH continuous sheer!
+    add_curved_strake("LowerWale", 0.45, 0.085, 0.14, mats["tar_wale"])
+    add_curved_strake("MidWale", 0.58, 0.080, 0.13, mats["tar_wale"])
+    add_curved_strake("UpperWale", 0.72, 0.070, 0.11, mats["oak_dark"])
+    add_curved_strake("MainSheerRail", 0.99, 0.085, 0.13, mats["oak_dark"])
 
     # External timber keel, stempost & sternpost
     make_smooth_spar("MainKeel", (0, -8.35, -2.20), (0, 6.20, -2.20), 0.24, 0.24, mats["antifoul"], segments=10)
@@ -492,21 +734,25 @@ def build_duyfken_hull(mats):
     build_solid_deck("QuarterDeck", -5.6, -1.8, 2.48, sheer_slope=-0.02)
     build_solid_deck("PoopDeck", -8.78, -5.3, 3.38, sheer_slope=-0.04)
 
-    # Quarterdeck & Poop bulkheads, balustrades & stairs
-    add_box("QuarterdeckBulkhead", (0, -1.82, 2.02), (4.65, 0.16, 0.96), mats["dutch_red"])
-    add_box("QuarterdeckDoor", (0, -1.73, 2.00), (0.78, 0.06, 0.88), mats["oak_dark"])
-    add_box("QuarterdeckRail", (0, -1.82, 3.12), (4.35, 0.13, 0.11), mats["oak_dark"])
-    for bx in (-1.85, -1.35, -0.85, -0.35, 0.35, 0.85, 1.35, 1.85):
-        make_smooth_spar(f"QDRailPost_{bx:.2f}", (bx, -1.82, 2.48), (bx, -1.82, 3.10), 0.042, 0.036, mats["dutch_ochre"], segments=10)
+    # Quarterdeck & Poop bulkheads sized STRICTLY INSIDE the tumbled-in hull width (zero poking through planking!)
+    qd_in_w = max(1.2, duyf_hull_w(-1.82, 0.85) * 2.0 - 0.36)
+    add_box("QuarterdeckBulkhead", (0, -1.82, 2.02), (qd_in_w, 0.14, 0.96), mats["dutch_red"])
+    add_box("QuarterdeckDoor", (0, -1.74, 2.00), (0.76, 0.05, 0.88), mats["oak_dark"])
+    add_box("QuarterdeckRail", (0, -1.82, 3.06), (qd_in_w - 0.12, 0.12, 0.10), mats["oak_dark"])
+    for bx in (-1.55, -1.05, -0.55, 0.55, 1.05, 1.55):
+        if abs(bx) < qd_in_w * 0.46:
+            make_smooth_spar(f"QDRailPost_{bx:.2f}", (bx, -1.82, 2.48), (bx, -1.82, 3.05), 0.040, 0.034, mats["dutch_ochre"], segments=10)
     for side in (-1, 1):
         for step in range(4):
-            add_box(f"QDStep_{side}_{step}", (side * 1.92, -1.25 - step * 0.16, 1.74 + step * 0.20), (0.52, 0.18, 0.05), mats["oak_dark"])
+            add_box(f"QDStep_{side}_{step}", (side * (qd_in_w * 0.40), -1.25 - step * 0.16, 1.74 + step * 0.20), (0.48, 0.18, 0.05), mats["oak_dark"])
 
-    add_box("PoopBulkhead", (0, -5.32, 2.94), (3.85, 0.16, 0.92), mats["oak_dark"])
-    add_box("PoopDoor", (0, -5.23, 2.90), (0.72, 0.06, 0.84), mats["dutch_red"])
-    add_box("PoopRail", (0, -5.32, 3.96), (3.55, 0.12, 0.10), mats["oak_dark"])
-    for bx in (-1.4, -0.85, 0.85, 1.4):
-        make_smooth_spar(f"PoopRailPost_{bx:.2f}", (bx, -5.32, 3.38), (bx, -5.32, 3.95), 0.04, 0.035, mats["dutch_ochre"], segments=10)
+    poop_in_w = max(1.0, duyf_hull_w(-5.32, 0.85) * 2.0 - 0.40)
+    add_box("PoopBulkhead", (0, -5.32, 2.94), (poop_in_w, 0.14, 0.92), mats["oak_dark"])
+    add_box("PoopDoor", (0, -5.24, 2.90), (0.68, 0.05, 0.84), mats["dutch_red"])
+    add_box("PoopRail", (0, -5.32, 3.92), (poop_in_w - 0.14, 0.11, 0.09), mats["oak_dark"])
+    for bx in (-1.05, -0.55, 0.55, 1.05):
+        if abs(bx) < poop_in_w * 0.45:
+            make_smooth_spar(f"PoopRailPost_{bx:.2f}", (bx, -5.32, 3.38), (bx, -5.32, 3.91), 0.038, 0.032, mats["dutch_ochre"], segments=10)
 
     # Deck furniture: 3D Grating Cargo Hatch, Capstan, Fore Hatch, Bell Belfry
     add_box("MainHatchCoaming", (0, 2.25, 1.82), (1.88, 2.35, 0.30), mats["oak_dark"])
@@ -580,50 +826,52 @@ def build_duyfken_hull(mats):
             )
             king.parent = wheel_piv
 
-    # Authentic Duyfken Dutch stern transom (spiegel): clean arched oak & gold taffrail, painted Duyfken crest, 2 tiny mullioned cabin ports
-    add_box("TransomCrown", (0, -8.83, 4.68), (2.18, 0.14, 0.24), mats["dutch_ochre"])
-    add_box("TransomArchTop", (0, -8.83, 4.86), (1.36, 0.14, 0.20), mats["dutch_ochre"])
-    # Iconic Duyfken white/gold painted shield escutcheon on stern transom (seen in real Duyfken Photo 2!)
-    add_box("TransomEscutcheonBorder", (0, -8.84, 3.65), (0.68, 0.06, 0.78), mats["dutch_ochre"])
-    add_box("TransomEscutcheonPlate", (0, -8.86, 3.65), (0.56, 0.04, 0.66), mats["compass_card"])
-    # Two small authentic 17th-century mullioned stern cabin lights flanking the crest
-    for wx in (-0.64, 0.64):
-        add_box(f"SternPortFrame_{wx:.2f}", (wx, -8.84, 3.72), (0.34, 0.06, 0.36), mats["oak_dark"])
-        add_box(f"SternPortGlass_{wx:.2f}", (wx, -8.86, 3.72), (0.26, 0.04, 0.28), mats["cabin_glass"])
-        add_box(f"SternPortMullionV_{wx:.2f}", (wx, -8.875, 3.72), (0.03, 0.02, 0.28), mats["dutch_ochre"])
-        add_box(f"SternPortMullionH_{wx:.2f}", (wx, -8.875, 3.72), (0.26, 0.02, 0.03), mats["dutch_ochre"])
+    # Exact Photo 1 pointed Dutch stern transom (spiegel) with upright planar plaques!
+    add_box("TransomCrown", (0, -8.83, 4.94), (1.36, 0.14, 0.18), mats["dutch_ochre"])
+    add_box("TransomArchBacking", (0, -8.83, 5.14), (0.90, 0.10, 0.36), mats["dutch_ochre"])
+    add_stern_plaque("TransomDovePlaque", -8.89, 5.14, 0.84, 0.32, mats["dove_arch"])
+    add_box("TransomPeakRim", (0, -8.83, 5.36), (0.66, 0.14, 0.10), mats["dutch_ochre"])
 
-    # Brass stern lantern solidly mounted on top of the taffrail crown
-    make_smooth_spar("SternLanternPost", (0, -8.80, 4.92), (0, -9.02, 5.28), 0.042, 0.036, mats["iron"], segments=10)
-    make_smooth_spar("SternLanternBase", (0, -9.02, 5.24), (0, -9.02, 5.38), 0.17, 0.21, mats["brass"], segments=12)
-    make_smooth_spar("SternLanternGlass", (0, -9.02, 5.38), (0, -9.02, 5.80), 0.20, 0.24, mats["lantern_glow"], segments=12)
-    make_smooth_spar("SternLanternCap", (0, -9.02, 5.80), (0, -9.02, 6.08), 0.25, 0.04, mats["brass"], segments=12)
+    # ONLY TWO recessed vertical stern cabin windows (Photo 1!)
+    for wx in (-0.23, 0.23):
+        add_box(f"SternPortFrame_{wx:.2f}", (wx, -8.84, 4.46), (0.32, 0.06, 0.54), mats["oak_dark"])
+        add_box(f"SternPortGlass_{wx:.2f}", (wx, -8.86, 4.46), (0.24, 0.04, 0.44), mats["cabin_glass"])
 
-    # Stern Ensign Staff mounted cleanly ON TOP of the taffrail (never piercing the transom!)
-    make_smooth_spar("SternEnsignStaff", (0.26, -8.76, 4.76), (0.34, -10.55, 7.25), 0.044, 0.025, mats["spruce"], segments=10)
+    # Upright painted heraldic shield escutcheon directly below the two windows (Photo 1 & 4!)
+    add_box("TransomEscutcheonBack", (0, -8.84, 3.68), (0.64, 0.05, 0.72), mats["dutch_ochre"])
+    add_stern_plaque("TransomEscutcheonPlate", -8.88, 3.68, 0.60, 0.68, mats["escutcheon"])
 
-    # 4 Gunports + red lids + bronze cannons per side
+    # Brass stern lantern solidly mounted on top of the pointed taffrail crown
+    make_smooth_spar("SternLanternPost", (0, -8.80, 5.38), (0, -9.02, 5.72), 0.042, 0.036, mats["iron"], segments=10)
+    make_smooth_spar("SternLanternBase", (0, -9.02, 5.68), (0, -9.02, 5.82), 0.16, 0.20, mats["brass"], segments=12)
+    make_smooth_spar("SternLanternGlass", (0, -9.02, 5.82), (0, -9.02, 6.24), 0.19, 0.23, mats["lantern_glow"], segments=12)
+    make_smooth_spar("SternLanternCap", (0, -9.02, 6.24), (0, -9.02, 6.52), 0.24, 0.04, mats["brass"], segments=12)
+
+    # Stern Ensign Staff mounted cleanly ON TOP of the pointed taffrail (flies the yellow Dutch Lion flag!)
+    make_smooth_spar("SternEnsignStaff", (0.22, -8.76, 5.15), (0.32, -10.65, 7.65), 0.044, 0.025, mats["spruce"], segments=10)
+
+    # Only 2 small bronze cannons per side down in the low waist oak planking (ZERO cannons in the white aft frieze — Photo 1 & 4!)
     for side in (-1, 1):
-        for idx, gy in enumerate((-1.4, 0.7, 2.8, 4.9)):
+        for idx, gy in enumerate((1.5, 3.9)):
             t_g = max(0.0, min(1.0, (gy - Y_STERN) / (Y_BOW - Y_STERN)))
             sz_g = duyf_sheer_z(gy)
             kz_g = duyf_keel_z(t_g)
-            gz = 1.72 + 0.06 * idx
+            gz = 1.66 + 0.06 * idx
             u_g = max(0.3, min(0.9, (gz - kz_g) / max(0.5, sz_g - kz_g)))
             hb_g = duyf_hull_w(gy, u_g)
-            add_box(f"Gunport_{side}_{idx}", (side * (hb_g + 0.02), gy, gz), (0.14, 0.56, 0.48), mats["dutch_red"])
+            add_box(f"Gunport_{side}_{idx}", (side * (hb_g + 0.02), gy, gz), (0.14, 0.52, 0.44), mats["dutch_red"])
             add_box(
                 f"GunportLid_{side}_{idx}",
-                (side * (hb_g + 0.12), gy, gz + 0.34),
-                (0.06, 0.58, 0.44),
+                (side * (hb_g + 0.11), gy, gz + 0.30),
+                (0.06, 0.54, 0.40),
                 mats["dutch_red"],
                 rot=(0, side * 0.48, 0),
             )
             make_smooth_spar(
                 f"Cannon_{side}_{idx}",
-                (side * (hb_g - 0.35), gy, gz - 0.03),
-                (side * (hb_g + 0.48), gy, gz - 0.01),
-                0.085, 0.056, mats["brass"], segments=12,
+                (side * (hb_g - 0.32), gy, gz - 0.03),
+                (side * (hb_g + 0.44), gy, gz - 0.01),
+                0.080, 0.052, mats["brass"], segments=12,
             )
 
     # Graceful curved Dutch Beakhead (Galion) with red/gold figurehead scroll
@@ -632,11 +880,14 @@ def build_duyfken_hull(mats):
     make_smooth_spar("BeakheadRailL", (-0.75, 7.95, 2.85), (-0.14, 10.80, 3.55), 0.075, 0.048, mats["oak_dark"], segments=10)
     make_smooth_spar("BeakheadRailR", (0.75, 7.95, 2.85), (0.14, 10.80, 3.55), 0.075, 0.048, mats["oak_dark"], segments=10)
 
-    # External chainwales (porte-haubans) for Fore, Main & Mizzen shrouds
+    # External chainwales (porte-haubans) seated FLUSH on the hull directly underneath each shroud bank!
+    fore_cw_x = duyf_hull_w(4.45, 0.78) + 0.16
+    main_cw_x = duyf_hull_w(-0.45, 0.78) + 0.18
+    miz_cw_x = duyf_hull_w(-5.95, 0.74) + 0.16
     for side in (-1, 1):
-        add_box(f"ForeChainwale_{side}", (side * 2.55, 4.45, 2.25), (0.48, 1.85, 0.12), mats["oak_dark"])
-        add_box(f"MainChainwale_{side}", (side * 2.86, -0.35, 2.25), (0.52, 2.35, 0.12), mats["oak_dark"])
-        add_box(f"MizzenChainwale_{side}", (side * 2.10, -5.95, 3.42), (0.42, 1.25, 0.11), mats["oak_dark"])
+        add_box(f"ForeChainwale_{side}", (side * fore_cw_x, 4.45, 2.22), (0.44, 1.75, 0.11), mats["oak_dark"])
+        add_box(f"MainChainwale_{side}", (side * main_cw_x, -0.45, 2.22), (0.48, 2.30, 0.11), mats["oak_dark"])
+        add_box(f"MizzenChainwale_{side}", (side * miz_cw_x, -5.95, 3.10), (0.42, 1.25, 0.10), mats["oak_dark"])
 
     # RudderPivot with iron pintle straps clearly visible on the external Dutch rudder!
     rud_piv = bpy.data.objects.new("RudderPivot", None)
@@ -743,9 +994,12 @@ def build_duyfken_rigging(mats):
                     0.012, 0.011, mats["rigging"], segments=5,
                 )
 
-    add_shroud_bank("Fore", 4.68, 10.45, 16.35, [5.05, 4.65, 4.25, 3.85], 2.70, 2.30, 17, top_rad=0.84)
-    add_shroud_bank("Main", -0.20, 12.18, 19.35, [0.45, 0.00, -0.45, -0.90, -1.35], 3.02, 2.30, 19, top_rad=1.00)
-    add_shroud_bank("Mizzen", -5.92, 11.50, 11.50, [-5.55, -5.95, -6.35], 2.25, 3.46, 11)
+    fore_sx = duyf_hull_w(4.45, 0.78) + 0.30
+    main_sx = duyf_hull_w(-0.45, 0.78) + 0.34
+    miz_sx = duyf_hull_w(-5.95, 0.74) + 0.28
+    add_shroud_bank("Fore", 4.68, 10.45, 16.35, [5.05, 4.65, 4.25, 3.85], fore_sx, 2.26, 17, top_rad=0.84)
+    add_shroud_bank("Main", -0.20, 12.18, 19.35, [0.45, 0.00, -0.45, -0.90, -1.35], main_sx, 2.26, 19, top_rad=1.00)
+    add_shroud_bank("Mizzen", -5.92, 11.50, 11.50, [-5.55, -5.95, -6.35], miz_sx, 3.14, 11)
 
     # Heavy forestays, mainstays, topstays & mizzen stay
     th.make_spar("ForeStay", (0, 10.95, 5.00), (0, 4.70, 10.55), 0.026, 0.023, mats["rigging"], segments=6)

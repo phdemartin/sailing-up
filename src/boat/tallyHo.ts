@@ -1153,21 +1153,119 @@ export class TallyHoBoat {
     c.height = h;
     const ctx = c.getContext('2d')!;
 
-    // 1606 Dutch VOC Tricolor (Prinsenvlag / Statenvlag: Red / White / Blue horizontal bands)
-    const band = Math.round(h / 3);
-    ctx.fillStyle = '#ae1c28';
-    ctx.fillRect(0, 0, w, band);
-    ctx.fillStyle = '#f6f3ea';
-    ctx.fillRect(0, band, w, band);
-    ctx.fillStyle = '#21468b';
-    ctx.fillRect(0, band * 2, w, h - band * 2);
+    // Iconic 1606 Duyfken golden-yellow flag with the Rampant Red Dutch Lion (Generaliteitsvlag — Photo 1, 2 & 4!)
+    ctx.fillStyle = '#f2c81b';
+    ctx.fillRect(0, 0, w, h);
 
-    // Classic intertwined black VOC monogram in the center white band
-    ctx.fillStyle = '#181818';
-    ctx.font = 'bold 64px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('VOC', w * 0.5, h * 0.51);
+    // Subtle woven cloth shading
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, 'rgba(255,255,255,0.08)');
+    grad.addColorStop(1, 'rgba(120,70,0,0.08)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Heraldic Rampant Crimson-Red Dutch Lion centered on the yellow field
+    ctx.save();
+    ctx.translate(w * 0.48, h * 0.52);
+    ctx.scale(1.05, 1.05);
+    ctx.fillStyle = '#b91c1c';
+    ctx.strokeStyle = '#7c1212';
+    ctx.lineWidth = 3;
+
+    // Torso & chest
+    ctx.beginPath();
+    ctx.moveTo(-26, -42);
+    ctx.quadraticCurveTo(10, -56, 22, -26);
+    ctx.quadraticCurveTo(28, 10, 14, 42);
+    ctx.quadraticCurveTo(-8, 48, -22, 24);
+    ctx.quadraticCurveTo(-34, -8, -26, -42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Head & mane
+    ctx.beginPath();
+    ctx.arc(-18, -54, 21, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Roaring snout
+    ctx.beginPath();
+    ctx.moveTo(-34, -60);
+    ctx.lineTo(-48, -54);
+    ctx.lineTo(-34, -46);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crown (gold)
+    ctx.fillStyle = '#ffd84d';
+    ctx.beginPath();
+    ctx.moveTo(-28, -73);
+    ctx.lineTo(-24, -84);
+    ctx.lineTo(-18, -76);
+    ctx.lineTo(-12, -85);
+    ctx.lineTo(-7, -73);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Forelegs (raised, holding sword & bundle of arrows!)
+    ctx.fillStyle = '#b91c1c';
+    ctx.beginPath();
+    ctx.moveTo(-24, -36);
+    ctx.lineTo(-64, -56);
+    ctx.lineTo(-56, -42);
+    ctx.lineTo(-22, -22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-22, -14);
+    ctx.lineTo(-62, -20);
+    ctx.lineTo(-56, -6);
+    ctx.lineTo(-20, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hind legs (rampant stride)
+    ctx.beginPath();
+    ctx.moveTo(-14, 30);
+    ctx.lineTo(-54, 68);
+    ctx.lineTo(-38, 74);
+    ctx.lineTo(-2, 42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(10, 32);
+    ctx.lineTo(42, 76);
+    ctx.lineTo(24, 80);
+    ctx.lineTo(-2, 46);
+    ctx.closePath();
+    ctx.fill();
+
+    // Flowing S-curved rampant tail
+    ctx.strokeStyle = '#b91c1c';
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(16, 26);
+    ctx.bezierCurveTo(64, 14, 32, -46, 62, -56);
+    ctx.stroke();
+
+    // Raised silver/white sword in upper paw & bundle of 7 arrows in lower paw
+    ctx.strokeStyle = '#f8f6ee';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-62, -52);
+    ctx.lineTo(-36, -88);
+    ctx.stroke();
+    ctx.strokeStyle = '#7c1212';
+    ctx.lineWidth = 3;
+    for (let a = -2; a <= 2; a++) {
+      ctx.beginPath();
+      ctx.moveTo(-60, -14);
+      ctx.lineTo(-78 + a * 3, -32 + a * 5);
+      ctx.stroke();
+    }
+    ctx.restore();
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -3663,13 +3761,13 @@ export class TallyHoBoat {
     const { geom, uSegs, vSegs } = this.redEnsign;
     const pos = geom.attributes.position as THREE.BufferAttribute;
 
-    const top = isDutchJacht ? ([0.34, 7.25, 10.55] as const) : JOHANNA_RIG.ensignStaffTop;
-    const bot = isDutchJacht ? ([0.30, 5.95, 9.62] as const) : JOHANNA_RIG.ensignStaffBot;
+    const top = isDutchJacht ? ([0.32, 7.65, 10.65] as const) : JOHANNA_RIG.ensignStaffTop;
+    const bot = isDutchJacht ? ([0.27, 6.25, 9.65] as const) : JOHANNA_RIG.ensignStaffBot;
     const tailDirX = -Math.sin(p.awaRad);
     const tailDirZ = Math.cos(p.awaRad);
     const perpX = Math.cos(p.awaRad);
     const perpZ = Math.sin(p.awaRad);
-    const flyLen = isDutchJacht ? 2.15 : 1.82;
+    const flyLen = isDutchJacht ? 2.35 : 1.82;
     const droop = Math.max(0.05, 0.28 * (1 - Math.min(1, p.windPressure * 0.95)));
 
     for (let iv = 0; iv <= vSegs; iv++) {

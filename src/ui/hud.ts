@@ -3252,7 +3252,7 @@ export class NauticalHud {
   private updateWelcomeHeroBackdrop(boatId: BoatId) {
     if (this.heroBackdropBoatId === boatId) return;
     this.heroBackdropBoatId = boatId;
-    const url = `/assets/hero/${boatId}.jpg?v=5`;
+    const url = `/assets/hero/${boatId}.jpg?v=6`;
     const layerA = this.welcomeEl.querySelector<HTMLElement>('.wc-hero-layer-a');
     const layerB = this.welcomeEl.querySelector<HTMLElement>('.wc-hero-layer-b');
     if (!layerA || !layerB) return;
