@@ -1800,6 +1800,22 @@ async function bootstrap() {
 
   // Lightweight, cookie-free presence ping so the private server status feed can count solo & multiplayer sailors
   const presenceSid = `${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+  const detectDeviceInfo = (): { deviceType: 'desktop' | 'mobile' | 'tablet'; deviceLabel: string } => {
+    const ua = navigator.userAgent || '';
+    const isIpad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    const isIphone = /iPhone|iPod/i.test(ua);
+    const isAndroid = /Android/i.test(ua);
+    const isTablet = isIpad || (isAndroid && !/Mobile/i.test(ua)) || (isMobileDevice && Math.min(window.screen.width, window.screen.height) >= 720);
+    if (isIpad) return { deviceType: 'tablet', deviceLabel: 'iPad' };
+    if (isTablet) return { deviceType: 'tablet', deviceLabel: isAndroid ? 'Tablette Android' : 'Tablette' };
+    if (isIphone) return { deviceType: 'mobile', deviceLabel: 'iPhone' };
+    if (isAndroid || isMobileDevice) return { deviceType: 'mobile', deviceLabel: isAndroid ? 'Android' : 'Mobile' };
+    if (/Win/i.test(ua)) return { deviceType: 'desktop', deviceLabel: 'PC · Windows' };
+    if (/Mac/i.test(ua)) return { deviceType: 'desktop', deviceLabel: 'Mac' };
+    if (/Linux/i.test(ua)) return { deviceType: 'desktop', deviceLabel: 'PC · Linux' };
+    return { deviceType: 'desktop', deviceLabel: 'PC' };
+  };
+  const deviceInfo = detectDeviceInfo();
   const sendPresencePing = () => {
     if (document.visibilityState === 'hidden') return;
     fetch('./api/ping', {
@@ -1810,6 +1826,9 @@ async function bootstrap() {
         mapId: activeMapId,
         boatId: activeBoatId,
         lang: getLang(),
+        quality: activeQuality,
+        deviceType: deviceInfo.deviceType,
+        device: deviceInfo.deviceLabel,
       }),
       keepalive: true,
     }).catch(() => {});
