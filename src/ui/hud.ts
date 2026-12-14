@@ -725,6 +725,7 @@ export class NauticalHud {
                   </div>
                   <div class="boat-switch-row boat-switch-2col boat-switch-multi">
                     <button type="button" class="boat-choice" data-boat="duyfken"></button>
+                    <button type="button" class="boat-choice" data-boat="hermione"></button>
                   </div>
                 </div>
               </div>
@@ -920,6 +921,7 @@ export class NauticalHud {
               </div>
               <div class="boat-switch-row boat-switch-2col boat-switch-welcome">
                 <button type="button" class="boat-choice" data-boat="duyfken"></button>
+                <button type="button" class="boat-choice" data-boat="hermione"></button>
               </div>
             </div>
           </div>
@@ -1547,7 +1549,7 @@ export class NauticalHud {
     const tabFife = this.welcomeEl.querySelector<HTMLButtonElement>('.wc-class-tab[data-class="fife"]');
     if (tabFife) tabFife.textContent = tr('⚡ Classe Fife · 15m JI (3)', '⚡ Fife 15m JI Class (3)');
     const tabDivers = this.welcomeEl.querySelector<HTMLButtonElement>('.wc-class-tab[data-class="divers"]');
-    if (tabDivers) tabDivers.textContent = tr('⚓ Divers · Tall Ships (1)', '⚓ Misc · Tall Ships (1)');
+    if (tabDivers) tabDivers.textContent = tr('⚓ Divers · Tall Ships (2)', '⚓ Misc · Tall Ships (2)');
 
     const ctrlGrid = this.welcomeEl.querySelector('.wc-ctrl-grid');
     if (ctrlGrid) {
@@ -3102,7 +3104,7 @@ export class NauticalHud {
     if (boatId === 'tuiga' || boatId === 'lady-anne' || boatId === 'pen-duick') {
       return 'fife';
     }
-    if (boatId === 'duyfken') {
+    if (boatId === 'duyfken' || boatId === 'hermione') {
       return 'divers';
     }
     return 'fastnet';
@@ -3245,6 +3247,25 @@ export class NauticalHud {
           <path d="M41 44 L69 44 L70 72 L40 72 Z"/>
           <path d="M45 18 L65 18 L66 38 L44 38 Z"/>
           <path d="M36 42 L13 69 L28 73 Z"/>
+        </svg>`;
+      case 'hermione':
+        // 1779 French 32-gun Frigate L'Hermione: 3 tall square-rigged masts (courses + topsails + topgallants), long bowsprit + jibs, aft spanker
+        return `<svg class="boat-rig-svg" viewBox="0 0 116 104" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 93 L84 93 C90 93 93 88 95 83 L12 83 C10.5 87 10 90 10 93 Z"/>
+          <path d="M92 83 L113 71"/>
+          <line x1="28" y1="83" x2="27" y2="24"/>
+          <line x1="56" y1="83" x2="55" y2="8"/>
+          <line x1="81" y1="83" x2="80" y2="15"/>
+          <path d="M70 50 L91 50 L92 73 L69 73 Z"/>
+          <path d="M72 30 L89 30 L90 47 L71 47 Z"/>
+          <path d="M75 18 L86 18 L87 28 L74 28 Z"/>
+          <path d="M43 47 L67 47 L68 74 L42 74 Z"/>
+          <path d="M46 25 L64 25 L65 44 L45 44 Z"/>
+          <path d="M49 12 L61 12 L62 23 L48 23 Z"/>
+          <path d="M21 38 L34 38 L35 53 L20 53 Z"/>
+          <path d="M23 26 L32 26 L33 36 L22 36 Z"/>
+          <path d="M27 56 L10 50 L8 77 L27 77 Z"/>
+          <path d="M80 28 L108 74 L94 79 Z"/>
         </svg>`;
     }
   }
@@ -3502,6 +3523,14 @@ export class NauticalHud {
           'Jacht néerlandais à 3 mâts et voiles carrées de la VOC (1606), premier navire européen à atteindre les côtes de l’Australie sous le commandement de Willem Janszoon. Puissant au portant sous ses 6 voiles.',
         historyEn:
           '1606 Dutch VOC 3-masted square-rigged jacht, the first European vessel to chart the coast of Australia under Willem Janszoon. A commanding offwind tall ship with 6 working sails.',
+      },
+      hermione: {
+        loa: '65,0 m (44,2 m coque · 1:1)',
+        sailArea: '2 200 m²',
+        historyFr:
+          'Frégate de 12 (32 canons) construite à l’arsenal de Rochefort en 1779 sur plans d’Henri Chevillard. Célèbre pour avoir conduit le marquis de La Fayette en Amérique en 1780. Modélisée à l’échelle réelle 1:1.',
+        historyEn:
+          '1779 French 32-gun Concorde-class frigate built in Rochefort to Henri Chevillard’s plans, famous for carrying the Marquis de Lafayette to America in 1780. Modeled at true 1:1 full scale.',
       },
     };
     const meta = metaByBoat[boatId];

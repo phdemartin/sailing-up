@@ -7,7 +7,8 @@ export type BoatId =
   | 'tuiga'
   | 'lady-anne'
   | 'pen-duick'
-  | 'duyfken';
+  | 'duyfken'
+  | 'hermione';
 
 export type BoatClassId = 'fastnet' | 'schooners' | 'fife15mr' | 'divers';
 
@@ -27,7 +28,7 @@ export interface BoatSpec {
   boatClass: BoatClassId;
   name: string;
   year: number;
-  rigType: 'cutter' | 'schooner' | 'topsail_schooner' | 'fife15mr' | 'dutch_jacht';
+  rigType: 'cutter' | 'schooner' | 'topsail_schooner' | 'fife15mr' | 'dutch_jacht' | 'frigate_3m';
   helmType: 'tiller' | 'wheel';
   rigLabelFr: string;
   rigLabelEn: string;
@@ -275,12 +276,38 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       massKg: 48000,
     },
   },
+  hermione: {
+    id: 'hermione',
+    boatClass: 'divers',
+    name: 'L’Hermione',
+    year: 1779,
+    rigType: 'frigate_3m',
+    helmType: 'wheel',
+    rigLabelFr: 'Frégate de 12 (Rochefort) · 3 mâts carré (1:1)',
+    rigLabelEn: '1779 French 32-Gun Frigate · Full-Rigged Ship (1:1)',
+    designer: 'Henri Chevillard (Rochefort, 1779)',
+    taglineFr: 'Frégate de La Fayette (44,2 m · 1:1) · 3 mâts carrés, 11 voiles & 26 canons de 12',
+    taglineEn: 'Lafayette’s 1779 frigate (44.2 m · 1:1) · Full 3-masted square-rigger & 26 guns',
+    modelUrl: './models/hermione.glb?v=4',
+    sailTintHex: 0xf2e7cd,
+    hullAccentHex: '#d99b2e',
+    polars: {
+      upwind: 0.80,
+      reach: 1.18,
+      downwind: 1.32,
+      stability: 1.45,
+      sailAreaMult: 1.38,
+      hullSpeedMult: 1.28,
+      agility: 0.72,
+      massKg: 1160000,
+    },
+  },
 };
 
 export const FASTNET_BOAT_IDS: BoatId[] = ['tally-ho', 'jolie-brise'];
 export const SCHOONER_BOAT_IDS: BoatId[] = ['la-goleta', 'johanna-lucretia', 'la-belle-poule'];
 export const FIFE_BOAT_IDS: BoatId[] = ['tuiga', 'lady-anne', 'pen-duick'];
-export const DIVERS_BOAT_IDS: BoatId[] = ['duyfken'];
+export const DIVERS_BOAT_IDS: BoatId[] = ['duyfken', 'hermione'];
 export const BOAT_IDS: BoatId[] = [...FASTNET_BOAT_IDS, ...SCHOONER_BOAT_IDS, ...FIFE_BOAT_IDS, ...DIVERS_BOAT_IDS];
 
 export function isBoatId(val: unknown): val is BoatId {
@@ -293,7 +320,8 @@ export function isBoatId(val: unknown): val is BoatId {
     val === 'tuiga' ||
     val === 'lady-anne' ||
     val === 'pen-duick' ||
-    val === 'duyfken'
+    val === 'duyfken' ||
+    val === 'hermione'
   );
 }
 

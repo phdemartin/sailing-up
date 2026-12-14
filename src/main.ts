@@ -418,7 +418,13 @@ async function bootstrap() {
     activeCfg.isFreshwater,
     Boolean(activeCfg.isTropical)
   );
-  ocean.setBoatClass(getBoatSpec(activeBoatId).rigType === 'fife15mr');
+  const syncOceanBoatScale = (bId: BoatId) => {
+    const r = getBoatSpec(bId).rigType;
+    const lenS = r === 'frigate_3m' ? 2.95 : r === 'dutch_jacht' ? 1.26 : 1.0;
+    const beamS = r === 'frigate_3m' ? 2.75 : r === 'dutch_jacht' ? 1.42 : 1.0;
+    ocean.setBoatClass(r === 'fife15mr', lenS, beamS);
+  };
+  syncOceanBoatScale(activeBoatId);
   ocean.setSunLight(sky.sunLight);
   scene.add(ocean.mesh);
   const archipelago = new ArchipelagoWorld(scene);
@@ -1128,7 +1134,7 @@ async function bootstrap() {
       saveBoatId(nextBoatId);
       physics.setBoatProfile(nextBoatId);
       camCtrl.setBoatId(nextBoatId);
-      ocean.setBoatClass(getBoatSpec(nextBoatId).rigType === 'fife15mr');
+      syncOceanBoatScale(nextBoatId);
       await boat.switchBoat(nextBoatId);
       hud.setBoatSelection(nextBoatId);
       multiplayer.sendBoatMeta(nextBoatId, loadSavedSailorName());

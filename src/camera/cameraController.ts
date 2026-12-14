@@ -32,6 +32,12 @@ export class CameraController {
       this.helmEyeY = 4.22;
       this.helmEyeZ = 5.32;
       this.helmSideMax = 0.16;
+    } else if (boatId === 'hermione') {
+      // Stand directly behind L'Hermione's 1:1 double ship's wheel & compass binnacle on the quarterdeck!
+      this.helmEyeY = 6.95;
+      this.helmEyeZ = 12.65;
+      this.helmSideMax = 0.24;
+      this.droneDistance = Math.max(this.droneDistance, 64);
     } else {
       this.helmEyeY = RIG.helmEyePos[1];
       this.helmEyeZ = RIG.helmEyePos[2];

@@ -223,6 +223,8 @@ export class OceanMesh {
   private hasLastTime = false;
   private smoothWindSpeed = 15;
   private isFifeBoat = false;
+  private boatLenScale = 1.0;
+  private boatBeamScale = 1.0;
   private isFreshwater = false;
   private mobileFast = false;
   private sunLightRef: THREE.DirectionalLight | null = null;
@@ -294,6 +296,7 @@ export class OceanMesh {
         uBoatSpeedNorm: { value: 0 },
         uBoatSpeedKts: { value: 0 },
         uIsFifeBoat: { value: 0 },
+        uBoatScale: { value: new THREE.Vector2(1.0, 1.0) },
         uTotalDist: { value: 0 },
         uRemoteBoatCount: { value: 0 },
         uRemoteBoatsPosSpd: { value: this.remoteBoatPosSpd },
@@ -316,6 +319,7 @@ export class OceanMesh {
         uniform float uBoatSpeedNorm;
         uniform float uBoatSpeedKts;
         uniform float uIsFifeBoat;
+        uniform vec2 uBoatScale;
         uniform float uTotalDist;
         uniform float uRemoteBoatCount;
         uniform vec4 uRemoteBoatsPosSpd[${MAX_REMOTE_WAKES}];
@@ -414,39 +418,43 @@ export class OceanMesh {
             float froudeE = clamp(pow(max(0.0, speedKts - 0.35) / 5.8, 1.42), 0.0, 1.85);
             float foamSpdScale = smoothstep(1.8, 5.8, speedKts);
 
-            if (froudeE > 0.004 && fwd > -10.8 && fwd < 10.2) {
+            float fwdS = fwd / max(1.0, uBoatScale.x);
+            float sideS = side / max(1.0, uBoatScale.y);
+            float dispScale = pow(max(1.0, uBoatScale.y), 0.55);
+
+            if (froudeE > 0.004 && fwdS > -10.8 && fwdS < 10.2) {
               float isFife = step(0.5, uIsFifeBoat);
               float bowTipFwd = mix(7.30, 8.65, isFife);
-              float hbRaw = evalHullHalfBeam(clamp(fwd * mix(1.0, 0.84, isFife), -7.1, 7.35));
+              float hbRaw = evalHullHalfBeam(clamp(fwdS * mix(1.0, 0.84, isFife), -7.1, 7.35));
               float hb = hbRaw * mix(1.0, 0.78, isFife);
               float hullLambda = clamp(6.2831853 * speedMs * speedMs / 9.81, 2.0, 15.5);
               float kHull = 6.2831853 / hullLambda;
 
               // Primary curved bow crest ("bone in her teeth") peeling naturally off stem along a continuous curve to the stern
-              float aftFromBow = max(0.0, bowTipFwd - fwd);
+              float aftFromBow = max(0.0, bowTipFwd - fwdS);
               float crestTrack = hb + 0.12 + pow(aftFromBow, 1.14) * 0.25;
-              float distBow = side - crestTrack;
+              float distBow = sideS - crestTrack;
               float bowWidth = 0.72 + 0.15 * aftFromBow;
               float primaryBow = exp(-(distBow * distBow) / (bowWidth * bowWidth))
-                               * smoothstep(bowTipFwd + 1.05, bowTipFwd - 0.35, fwd) * exp(-aftFromBow * 0.115);
+                               * smoothstep(bowTipFwd + 1.05, bowTipFwd - 0.35, fwdS) * exp(-aftFromBow * 0.115);
 
               // Secondary bow shoulder diverging ripple outside primary crest
               float secPhase = (aftFromBow * 0.55 + max(0.0, distBow) * 0.85) * kHull;
               float secBow = cos(secPhase) * exp(-max(0.0, distBow) * 0.42)
-                           * smoothstep(bowTipFwd + 0.5, bowTipFwd - 2.1, fwd) * smoothstep(-0.3, 1.6, distBow) * exp(-aftFromBow * 0.15) * 0.32;
+                           * smoothstep(bowTipFwd + 0.5, bowTipFwd - 2.1, fwdS) * smoothstep(-0.3, 1.6, distBow) * exp(-aftFromBow * 0.15) * 0.32;
 
               // Midships Bernoulli drawdown trough where water accelerates past beam (smooth continuous curve!)
-              float outDist = max(0.0, side - hb);
+              float outDist = max(0.0, sideS - hb);
               float bernoulli = exp(-outDist * outDist * 0.42)
-                              * smoothstep(-5.8, -1.8, fwd) * smoothstep(5.4, 1.4, fwd) * exp(-outDist * 0.30);
+                              * smoothstep(-5.8, -1.8, fwdS) * smoothstep(5.4, 1.4, fwdS) * exp(-outDist * 0.30);
 
               // Stern quarter wave crest rejoining cleanly right above the rudderpost / waterline exit
               float sternCenterFwd = mix(6.9, 7.4, isFife);
-              float sternDist = length(vec2((fwd + sternCenterFwd) * 0.60, side - mix(0.75, 0.62, isFife)));
+              float sternDist = length(vec2((fwdS + sternCenterFwd) * 0.60, sideS - mix(0.75, 0.62, isFife)));
               float sternLift = exp(-sternDist * sternDist * 0.30);
 
-              wakeH += (0.40 * primaryBow + 0.24 * secBow - 0.14 * bernoulli + 0.18 * sternLift) * froudeE;
-              ridgeMask = max(ridgeMask, primaryBow * foamSpdScale);
+              wakeH += (0.40 * primaryBow + 0.24 * secBow - 0.14 * bernoulli + 0.18 * sternLift) * froudeE * dispScale;
+              ridgeMask = max(ridgeMask, primaryBow * foamSpdScale * min(1.45, dispScale));
             }
 
             // 2. Continuous segment-projected Froude Kelvin V-Wake & Transverse Stern Waves along uWake[32]
@@ -474,30 +482,34 @@ export class OceanMesh {
               }
             }
 
-            if (bestDist2 < 680.0 && bestSpdKts > 0.8) {
+            float wakeLenS = max(1.0, uBoatScale.x);
+            float wakeBeamS = max(1.0, uBoatScale.y);
+            if (bestDist2 < 680.0 * wakeLenS * wakeLenS && bestSpdKts > 0.8) {
               float ptE = clamp(pow(max(0.0, bestSpdKts - 0.4) / 5.8, 1.42), 0.0, 1.80);
               float ptMs = max(0.6, bestSpdKts * 0.514444);
               float kTrans = clamp(9.81 / max(ptMs * ptMs, 0.9), 0.42, 3.4);
-              float sternBlend = smoothstep(0.0, 1.35, bestAlong);
-              float decay = ptE / sqrt(1.0 + bestAlong * 0.14);
+              float alongS = bestAlong / wakeLenS;
+              float sideW = bestSide / wakeBeamS;
+              float sternBlend = smoothstep(0.0, 1.35, alongS);
+              float decay = ptE / sqrt(1.0 + alongS * 0.14);
 
-              // 19.47 deg Kelvin cusp arm + feather echelon diverging wavelets
-              float vArm = 1.02 + bestAlong * 0.353;
-              float armEnv = exp(-pow((bestSide - vArm) / (0.85 + bestAlong * 0.055), 2.0));
-              float echelon = 0.58 + 0.42 * cos(kTrans * (bestAlong * 0.58 + bestSide * 0.82));
+              // 19.47 deg Kelvin cusp arm + feather echelon diverging wavelets scaled to vessel beam & length
+              float vArm = 1.02 + alongS * 0.353;
+              float armEnv = exp(-pow((sideW - vArm) / (0.85 + alongS * 0.055), 2.0));
+              float echelon = 0.58 + 0.42 * cos(kTrans * (alongS * 0.58 + sideW * 0.82));
               float ridge1 = armEnv * echelon * (0.35 + 0.65 * sternBlend);
 
-              float dArm2 = bestSide - (vArm + 2.2);
-              float ridge2 = exp(-dArm2 * dArm2 * 0.42) * (0.50 + 0.50 * cos(kTrans * (bestAlong * 0.52 + bestSide * 0.85))) * 0.42 * sternBlend;
+              float dArm2 = sideW - (vArm + 2.2);
+              float ridge2 = exp(-dArm2 * dArm2 * 0.42) * (0.50 + 0.50 * cos(kTrans * (alongS * 0.52 + sideW * 0.85))) * 0.42 * sternBlend;
 
-              float insideCone = 1.0 - smoothstep(vArm * 0.72, vArm * 1.04, bestSide);
-              float transWave = cos(bestAlong * kTrans) * insideCone * 0.24 * sternBlend;
-              float sternCore = exp(-bestSide * bestSide * 0.68) * exp(-bestAlong * 0.065);
+              float insideCone = 1.0 - smoothstep(vArm * 0.72, vArm * 1.04, sideW);
+              float transWave = cos(alongS * kTrans) * insideCone * 0.24 * sternBlend;
+              float sternCore = exp(-sideW * sideW * 0.68) * exp(-alongS * 0.065);
 
-              wakeH += (0.34 * ridge1 + 0.20 * ridge2 + transWave * 1.40) * decay;
+              wakeH += (0.34 * ridge1 + 0.20 * ridge2 + transWave * 1.40) * decay * pow(wakeBeamS, 0.45);
               float ptFoam = smoothstep(1.8, 5.8, bestSpdKts);
-              ridgeMask = max(ridgeMask, max(0.0, ridge1) * ptFoam * exp(-bestAlong * 0.055));
-              turbMask = max(turbMask, sternCore * smoothstep(1.6, 5.4, bestSpdKts) * exp(-bestAlong * 0.042));
+              ridgeMask = max(ridgeMask, max(0.0, ridge1) * ptFoam * exp(-alongS * 0.055) * min(1.35, pow(wakeBeamS, 0.35)));
+              turbMask = max(turbMask, sternCore * smoothstep(1.6, 5.4, bestSpdKts) * exp(-alongS * 0.042));
             }
           }
 
@@ -1641,7 +1653,7 @@ export class OceanMesh {
 
     const fwdX = Math.sin(boatHeading);
     const fwdZ = -Math.cos(boatHeading);
-    const sternOffset = this.isFifeBoat ? 6.55 : 6.2;
+    const sternOffset = (this.isFifeBoat ? 6.55 : 6.2) * this.boatLenScale;
     const sternX = boatX - fwdX * sternOffset;
     const sternZ = boatZ - fwdZ * sternOffset;
 
@@ -1671,7 +1683,7 @@ export class OceanMesh {
       this.prevSternZ = sternZ;
 
       const moved = Math.hypot(sternX - this.lastWakeX, sternZ - this.lastWakeZ);
-      if (moved >= 1.4) {
+      if (moved >= 1.4 * this.boatLenScale) {
         for (let i = WAKE_POINTS - 1; i >= 2; i--) {
           this.wakeData[i].copy(this.wakeData[i - 1]);
         }
@@ -1786,10 +1798,13 @@ export class OceanMesh {
     u.uRemoteBoatCount.value = count;
   }
 
-  public setBoatClass(isFife: boolean): void {
-    if (this.isFifeBoat === isFife) return;
+  public setBoatClass(isFife: boolean, lenScale = 1.0, beamScale = 1.0): void {
+    if (this.isFifeBoat === isFife && this.boatLenScale === lenScale && this.boatBeamScale === beamScale) return;
     this.isFifeBoat = isFife;
+    this.boatLenScale = lenScale;
+    this.boatBeamScale = beamScale;
     this.material.uniforms.uIsFifeBoat.value = isFife ? 1.0 : 0.0;
+    this.material.uniforms.uBoatScale.value.set(lenScale, beamScale);
     this.wakeInitialized = false;
     this.totalDist = 0;
     for (const wp of this.wakeData) {
