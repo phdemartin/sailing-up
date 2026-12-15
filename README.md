@@ -1,10 +1,12 @@
 # Sailing Up — Classic Yacht Sailing Simulator
 
-⛵ **Play Live in Your Browser:** **[https://tallyho.demartinenchile.com/](https://tallyho.demartinenchile.com/)** *(Desktop or laptop recommended for best graphics and sailing controls; also runs on phones & tablets)*
+⛵ **Play Live in Your Browser:** **[https://tallyho.demartinenchile.com/](https://tallyho.demartinenchile.com/)**  
+🎮 **Play or Download (Windows & Linux) on itch.io:** **[https://phdemartin.itch.io/sailing-up](https://phdemartin.itch.io/sailing-up)**  
+*(Desktop or laptop recommended for best graphics and sailing controls; also runs on phones & tablets)*
 
 ![Johanna Lucretia sailing in the turquoise waters of St Barths](docs/screenshots/johanna-lucretia-caribbean.jpg)
 
-An open-source 3D WebGL / Three.js classic yacht sailing simulator featuring real hydro-aerodynamic physics, 3D Perlin-Worley volumetric clouds, live Open-Meteo real-time weather & NOAA astronomical sun, and 8 iconic classic sailing yachts across 4 sea areas.
+An open-source 3D WebGL / Three.js historic sailing simulator featuring real hydro-aerodynamic physics, 3D Perlin-Worley volumetric clouds, live Open-Meteo real-time weather & NOAA astronomical sun, and 10 iconic classic yachts & tall ships across 5 real coastal sea areas.
 
 ## Screenshots
 
@@ -17,8 +19,8 @@ An open-source 3D WebGL / Three.js classic yacht sailing simulator featuring rea
 | ![Pen Duick heeling at 20 degrees in live Fastnet overcast weather](docs/screenshots/fastnet-live-weather.jpg) |
 
 ## Highlights
-- **8 Classic Yachts:** *Tally Ho*, *Jolie Brise*, *Tuiga*, *The Lady Anne*, *Pen Duick*, *La Goleta*, *Johanna Lucretia*, and *La Belle Poule* — with animated gaff/topsail/spinnaker rigs, backlit sails, and realistic shroud & running-backstay dynamics.
-- **4 Sea Areas:** Fastnet Rock & Baltimore (Ireland), The Solent (UK), Port Kerrera / Oban (Scotland), and St Barths / St Martin (Caribbean) — with sculpted regional anchored fleets and wind-swaying 3D coastal forests & palms.
+- **10 Historic Vessels:** *Tally Ho* (1910), *Jolie Brise* (1913), *Tuiga* (1909), *The Lady Anne* (1912), *Pen Duick* (1898), *La Goleta*, *Johanna Lucretia* (1945), *La Belle Poule* (1932), *L'Hermione* (1779, 1:1 scale French frigate), and *Duyfken* (1606, Dutch VOC jacht) — with animated gaff, topsail, square-rig, staysail & spinnaker physics.
+- **5 Sea Areas:** Fastnet Rock & Baltimore (Ireland), The Solent (UK), Port Kerrera / Oban (Scotland), St Barths / St Martin (Caribbean), and the Archipelago of Chiloé (Chile) — with sculpted regional anchored fleets and wind-swaying 3D coastal forests & palms.
 - **Ocean & Sky Engine:** 10-wave short-crested Gerstner ocean with spilling breakers, Beaufort whitecaps, planar reflections, 3D Perlin-Worley volumetric raymarched clouds (7 meteorological genera), and live Open-Meteo real-time weather + NOAA solar positioning.
 - **Multiplayer & Regattas:** Real-time WebSocket fleet sailing & Solent regatta courses.
 
