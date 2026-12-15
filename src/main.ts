@@ -1832,10 +1832,25 @@ async function bootstrap() {
     if (/Linux/i.test(ua)) return { deviceType: 'desktop', deviceLabel: 'PC · Linux' };
     return { deviceType: 'desktop', deviceLabel: 'PC' };
   };
+  const isElectronApp = Boolean(
+    (window as unknown as { sailingUpDesktop?: { isElectron?: boolean } }).sailingUpDesktop?.isElectron
+  );
+  const locHost = window.location.hostname;
+  const isItchEmbed =
+    locHost.endsWith('.itch.zone') || locHost.endsWith('.itch.io') || locHost === 'itch.io';
+  const pingApiUrl =
+    isElectronApp || isItchEmbed || window.location.protocol === 'file:'
+      ? 'https://tallyho.demartinenchile.com/api/ping'
+      : './api/ping';
   const deviceInfo = detectDeviceInfo();
+  const taggedDeviceLabel = isElectronApp
+    ? deviceInfo.deviceLabel.replace(/^PC/, 'App')
+    : isItchEmbed
+      ? `itch.io · ${deviceInfo.deviceLabel.replace(/^PC · /, '')}`
+      : deviceInfo.deviceLabel;
   const sendPresencePing = () => {
     if (document.visibilityState === 'hidden') return;
-    fetch('./api/ping', {
+    fetch(pingApiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1845,7 +1860,7 @@ async function bootstrap() {
         lang: getLang(),
         quality: activeQuality,
         deviceType: deviceInfo.deviceType,
-        device: deviceInfo.deviceLabel,
+        device: taggedDeviceLabel,
       }),
       keepalive: true,
     }).catch(() => {});

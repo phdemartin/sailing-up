@@ -1249,6 +1249,14 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (urlPath === '/api/ping') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (req.method === 'POST') {
       handlePingPost(req, res);
       return;
@@ -1268,6 +1276,16 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (urlPath === '/api/feedback' || urlPath === '/api/feedback.xml') {
+    if (urlPath === '/api/feedback') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+    }
     if (req.method === 'POST' && urlPath === '/api/feedback') {
       handleFeedbackPost(req, res);
       return;

@@ -2894,7 +2894,19 @@ export class NauticalHud {
       elFbStatus.textContent = tr('Envoi en cours…', 'Sending…');
       elFbStatus.className = 'fb-status';
       try {
-        const res = await fetch('./api/feedback', {
+        const isElectronApp = Boolean(
+          (window as unknown as { sailingUpDesktop?: { isElectron?: boolean } }).sailingUpDesktop?.isElectron
+        );
+        const h = window.location.hostname;
+        const feedbackUrl =
+          isElectronApp ||
+          window.location.protocol === 'file:' ||
+          h.endsWith('.itch.zone') ||
+          h.endsWith('.itch.io') ||
+          h === 'itch.io'
+            ? 'https://tallyho.demartinenchile.com/api/feedback'
+            : './api/feedback';
+        const res = await fetch(feedbackUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
