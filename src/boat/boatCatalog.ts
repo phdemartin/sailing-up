@@ -288,7 +288,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'Henri Chevillard (Rochefort, 1779)',
     taglineFr: 'Frégate de La Fayette (44,2 m · 1:1) · 3 mâts carrés, 11 voiles & 26 canons de 12',
     taglineEn: 'Lafayette’s 1779 frigate (44.2 m · 1:1) · Full 3-masted square-rigger & 26 guns',
-    modelUrl: './models/hermione.glb?v=4',
+    modelUrl: './models/hermione.glb?v=5',
     sailTintHex: 0xf2e7cd,
     hullAccentHex: '#d99b2e',
     polars: {

@@ -268,6 +268,14 @@ export const WEATHER_PRESETS: Record<WeatherPresetId, WeatherPreset & { defaultT
   },
 };
 
+export interface LightningStrikeEvent {
+  id: number;
+  time: number;
+  azimuthRad: number;
+  distanceNorm: number; // 0.15 = close strike, 0.95 = distant horizon
+  intensity: number;
+}
+
 export class SkyAtmosphere {
   public readonly dome: THREE.Mesh;
   public readonly sunLight: THREE.DirectionalLight;
@@ -296,6 +304,16 @@ export class SkyAtmosphere {
   private cloudSteps = 14;
   private aerosolDensity = 0.12;
   private storminess = 0.0;
+  public get storminessValue(): number {
+    return this.storminess;
+  }
+  private baseHemiIntensity = 0.44;
+  private nextLightningTime = 0;
+  private lightningIdCounter = 0;
+  private activeLightning: (LightningStrikeEvent & { doublePulse: boolean }) | null = null;
+  public get lastLightningStrike(): LightningStrikeEvent | null {
+    return this.activeLightning;
+  }
   private skyFogMult = 0.80;
   public daylightFactor = 1.0;
   public nightFactor = 0.0;
@@ -362,6 +380,8 @@ export class SkyAtmosphere {
         uCloudSteps: { value: 14.0 },
         uAerosol: { value: 0.12 },
         uStorminess: { value: 0.0 },
+        uLightningFlash: { value: 0.0 },
+        uLightningAz: { value: 0.0 },
         uNightFactor: { value: 0.0 },
         uTwilight: { value: 0.0 },
       },
@@ -391,6 +411,8 @@ export class SkyAtmosphere {
         uniform float uCloudSteps;
         uniform float uAerosol;
         uniform float uStorminess;
+        uniform float uLightningFlash;
+        uniform float uLightningAz;
         uniform float uNightFactor;
         uniform float uTwilight;
 
@@ -634,18 +656,12 @@ export class SkyAtmosphere {
                   vec3 nightScatter = mix(nightAmbCol, nightLitCol, smoothstep(0.08, 0.80, h));
                   vec3 scatterCol = mix(nightScatter, dayScatter, 1.0 - uNightFactor);
 
-                  // Intra-cloud sheet lightning illuminating Cumulonimbus bellies
-                  if (uStorminess > 0.55 && h < 0.55) {
+                  // CPU-synchronized intra-cloud sheet lightning illuminating Cumulonimbus bellies
+                  if (uLightningFlash > 0.005 && h < 0.62) {
                     float az = atan(dir.x, dir.z);
-                    float flashT = uTime * 0.22;
-                    float fc = fract(flashT);
-                    float flashDouble =
-                      smoothstep(0.90, 0.925, fc) * (1.0 - smoothstep(0.925, 0.945, fc)) +
-                      smoothstep(0.955, 0.972, fc) * (1.0 - smoothstep(0.972, 0.992, fc)) * 0.75;
-                    float flashAz = hash(vec2(floor(flashT), 7.3)) * 6.28318 - 3.14159;
-                    float dAz = abs(atan(sin(az - flashAz), cos(az - flashAz)));
-                    float flashSpot = exp(-dAz * dAz * 7.5);
-                    scatterCol += vec3(0.74, 0.86, 1.0) * flashDouble * flashSpot * uStorminess * 2.2;
+                    float dAz = abs(atan(sin(az - uLightningAz), cos(az - uLightningAz)));
+                    float flashSpot = exp(-dAz * dAz * 6.5);
+                    scatterCol += vec3(0.76, 0.88, 1.0) * uLightningFlash * flashSpot * 2.5;
                   }
 
                   float stepTrans = exp(-dens * stepLen * sigma);
@@ -922,7 +938,8 @@ export class SkyAtmosphere {
       .copy(new THREE.Color(0x081018))
       .lerp(new THREE.Color(0x101c24), daylight * (1.0 - storm * 0.55))
       .lerp(new THREE.Color(0x281814), twilight * 0.45);
-    this.hemiLight.intensity = (0.12 + 0.34 * daylight * (1.0 - cc * 0.18)) * (1.0 - storm * 0.42);
+    this.baseHemiIntensity = (0.12 + 0.34 * daylight * (1.0 - cc * 0.18)) * (1.0 - storm * 0.42);
+    this.hemiLight.intensity = this.baseHemiIntensity;
 
     this.fogDensity = this.basePresetFog * (0.78 + cc * 0.58) * this.skyFogMult * this.fogScale;
     this.fog.color.copy(this.fogColor);
@@ -954,6 +971,42 @@ export class SkyAtmosphere {
   public update(time: number, camPos: THREE.Vector3, boatPos: THREE.Vector3) {
     this.dome.position.copy(camPos);
     this.material.uniforms.uTime.value = time;
+
+    // Irregular CPU-driven storm lightning flashes (synchronized with delayed stereo thunder in SoundEngine)
+    let flashVal = 0;
+    if (this.storminess > 0.48) {
+      if (this.nextLightningTime <= 0 || this.nextLightningTime - time > 45 || time < this.nextLightningTime - 45) {
+        this.nextLightningTime = time + 4.5 + Math.random() * 11.0;
+      }
+      if (time >= this.nextLightningTime) {
+        this.lightningIdCounter++;
+        this.activeLightning = {
+          id: this.lightningIdCounter,
+          time,
+          azimuthRad: (Math.random() - 0.5) * Math.PI * 2,
+          distanceNorm: 0.18 + Math.random() * 0.78,
+          intensity: 0.68 + Math.random() * 0.42,
+          doublePulse: Math.random() < 0.62,
+        };
+        const meanGap = 25.0 - this.storminess * 11.0; // ~14s average in full storm, ~20s in squalls
+        this.nextLightningTime = time + meanGap * (0.65 + Math.random() * 1.15);
+      }
+      if (this.activeLightning) {
+        const age = time - this.activeLightning.time;
+        if (age >= 0 && age < 0.42) {
+          const p1 = age < 0.14 ? Math.sin((age / 0.14) * Math.PI) : 0;
+          const p2 = this.activeLightning.doublePulse && age > 0.17 && age < 0.36
+            ? Math.sin(((age - 0.17) / 0.19) * Math.PI) * 0.72
+            : 0;
+          flashVal = Math.max(p1, p2) * this.activeLightning.intensity;
+          this.material.uniforms.uLightningAz.value = this.activeLightning.azimuthRad;
+        }
+      }
+    } else {
+      this.nextLightningTime = 0;
+    }
+    this.material.uniforms.uLightningFlash.value = flashVal;
+    this.hemiLight.intensity = this.baseHemiIntensity + flashVal * 0.55;
 
     // Snap directional shadow target to shadow-map texel grid around mast/rig mid-height along active sun/moon vector
     const activeDir = this._lightDir.lengthSq() > 0.1 ? this._lightDir : this.sunDir;

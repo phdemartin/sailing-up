@@ -2941,26 +2941,26 @@ export class TallyHoBoat {
       rm.scale.x = thickness;
       rm.scale.z = thickness;
     };
-    // Lower yard braces (clearly visible swinging with the yards!)
-    setRope(fc.headL[0], fc.headL[1], fc.headL[2], -4.2, 6.2, 0.8, 1.15);
-    setRope(fc.headR[0], fc.headR[1], fc.headR[2], 4.2, 6.2, 0.8, 1.15);
-    setRope(mc.headL[0], mc.headL[1], mc.headL[2], -4.2, 6.8, 14.2, 1.25);
-    setRope(mc.headR[0], mc.headR[1], mc.headR[2], 4.2, 6.8, 14.2, 1.25);
+    // Lower yard braces anchored cleanly inside the waist & quarterdeck bulwark pinrails
+    setRope(fc.headL[0], fc.headL[1], fc.headL[2], -4.35, 4.18, 0.8, 1.15);
+    setRope(fc.headR[0], fc.headR[1], fc.headR[2], 4.35, 4.18, 0.8, 1.15);
+    setRope(mc.headL[0], mc.headL[1], mc.headL[2], -3.52, 5.05, 14.2, 1.25);
+    setRope(mc.headR[0], mc.headR[1], mc.headR[2], 3.52, 5.05, 14.2, 1.25);
     if (courseHoist > 0.05) {
-      // Fore Course sheets & tacks
-      setRope(fc.clewL[0], fc.clewL[1], fc.clewL[2], -5.2, 5.2, -5.5, 1.30);
-      setRope(fc.clewR[0], fc.clewR[1], fc.clewR[2], 5.2, 5.2, -5.5, 1.30);
-      setRope(fc.clewL[0], fc.clewL[1], fc.clewL[2], -4.2, 5.8, -19.5, 1.15);
-      setRope(fc.clewR[0], fc.clewR[1], fc.clewR[2], 4.2, 5.8, -19.5, 1.15);
-      // Main Course sheets & tacks
-      setRope(mc.clewL[0], mc.clewL[1], mc.clewL[2], -4.9, 6.0, 11.5, 1.35);
-      setRope(mc.clewR[0], mc.clewR[1], mc.clewR[2], 4.9, 6.0, 11.5, 1.35);
-      setRope(mc.clewL[0], mc.clewL[1], mc.clewL[2], -5.4, 5.2, -9.8, 1.20);
-      setRope(mc.clewR[0], mc.clewR[1], mc.clewR[2], 5.4, 5.2, -9.8, 1.20);
-      // Inner Jib sheet (active leeward sheet!)
-      setRope(innerClew[0], innerClew[1], innerClew[2], jibSide * 4.4, 5.8, -15.5, 1.15);
-      // Spanker sheet
-      setRope(spankerClew[0], spankerClew[1], spankerClew[2], 0, 6.6, 22.0, 1.25);
+      // Fore Course sheets & tacks anchored cleanly to bulwark sheaves & forecastle rail
+      setRope(fc.clewL[0], fc.clewL[1], fc.clewL[2], -4.58, 4.18, -5.5, 1.30);
+      setRope(fc.clewR[0], fc.clewR[1], fc.clewR[2], 4.58, 4.18, -5.5, 1.30);
+      setRope(fc.clewL[0], fc.clewL[1], fc.clewL[2], -2.00, 4.95, -19.5, 1.15);
+      setRope(fc.clewR[0], fc.clewR[1], fc.clewR[2], 2.00, 4.95, -19.5, 1.15);
+      // Main Course sheets & tacks anchored cleanly to quarterdeck & forward waist rails
+      setRope(mc.clewL[0], mc.clewL[1], mc.clewL[2], -3.74, 4.85, 11.5, 1.35);
+      setRope(mc.clewR[0], mc.clewR[1], mc.clewR[2], 3.74, 4.85, 11.5, 1.35);
+      setRope(mc.clewL[0], mc.clewL[1], mc.clewL[2], -4.32, 4.32, -9.8, 1.20);
+      setRope(mc.clewR[0], mc.clewR[1], mc.clewR[2], 4.32, 4.32, -9.8, 1.20);
+      // Inner Jib sheet (active leeward sheet anchored on forecastle rail)
+      setRope(innerClew[0], innerClew[1], innerClew[2], jibSide * 3.36, 4.68, -15.5, 1.15);
+      // Spanker sheet anchored cleanly onto the stern taffrail
+      setRope(spankerClew[0], spankerClew[1], spankerClew[2], 0, 5.95, 22.0, 1.25);
     }
     if (topsailHoist > 0.05) {
       // Fore & Main Topsail sheets down to lower yardarms
@@ -2970,8 +2970,8 @@ export class TallyHoBoat {
       setRope(mt.clewR[0], mt.clewR[1], mt.clewR[2], mc.headR[0], mc.headR[1], mc.headR[2], 1.15);
     }
     if (tgallHoist > 0.05) {
-      // Outer Jib sheet + Topgallant sheets
-      setRope(outerClew[0], outerClew[1], outerClew[2], jibSide * 4.6, 5.9, -16.8, 1.15);
+      // Outer Jib sheet anchored on forecastle rail + Topgallant sheets
+      setRope(outerClew[0], outerClew[1], outerClew[2], jibSide * 3.00, 4.78, -16.8, 1.15);
       setRope(ftg.clewL[0], ftg.clewL[1], ftg.clewL[2], ft.headL[0], ft.headL[1], ft.headL[2], 0.95);
       setRope(ftg.clewR[0], ftg.clewR[1], ftg.clewR[2], ft.headR[0], ft.headR[1], ft.headR[2], 0.95);
       setRope(mtg.clewL[0], mtg.clewL[1], mtg.clewL[2], mt.headL[0], mt.headL[1], mt.headL[2], 0.95);

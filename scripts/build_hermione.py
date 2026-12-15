@@ -717,13 +717,13 @@ def build_hermione_hull(mats):
     add_box("CatheadPort", (-2.65, 15.6, 4.35), (1.35, 0.28, 0.28), mats["oak_dark"])
     add_box("CatheadStbd", (2.65, 15.6, 4.35), (1.35, 0.28, 0.28), mats["oak_dark"])
 
-    # External chainwales (porte-haubans) flush on hull under each shroud bank (wide Fore-to-Main spacing!)
-    for name, cy, clen, uz in (("Fore", 10.8, 4.2, 0.82), ("Main", -3.4, 5.0, 0.82), ("Mizzen", -12.2, 3.2, 0.82)):
+    # External chainwales (porte-haubans) flush on hull under each shroud + backstay bank (wide Fore-to-Main spacing!)
+    for name, cy, clen, uz in (("Fore", 10.2, 5.2, 0.82), ("Main", -4.0, 6.0, 0.82), ("Mizzen", -12.8, 4.4, 0.82)):
         t_c = max(0.0, min(1.0, (cy - Y_STERN) / (Y_BOW - Y_STERN)))
         cz = herm_keel_z(t_c) + (herm_sheer_z(cy) - herm_keel_z(t_c)) * uz
         cx = herm_hull_w(cy, uz) + 0.24
         for side in (-1, 1):
-            add_box(f"{name}Chainwale_{side}", (side * cx, cy, cz), (0.64, clen, 0.16), mats["hull_black"])
+            add_box(f"{name}Chainwale_{side}", (side * cx, cy, cz), (0.68, clen, 0.16), mats["hull_black"])
 
     # RudderPivot (local-space blade with iron pintle straps)
     rud_piv = bpy.data.objects.new("RudderPivot", None)
@@ -776,9 +776,13 @@ def build_hermione_rigging(mats):
     build_crosstrees("MizTG", -12.0, 24.4, 1.55)
     make_smooth_spar("MizzenTopgallantMast", (0, -11.98, 24.2), (0, -12.04, 31.2), 0.085, 0.038, mats["spruce"], segments=12)
 
-    # Standing rigging: dense lower shrouds + ratlines, topmast shrouds + ratlines, backstays!
-    def add_shroud_bank(prefix, mast_y, hounds_z, top_z, tg_z, chain_ys, chain_z, n_rat, top_w):
-        chain_x = herm_hull_w(chain_ys[len(chain_ys) // 2], 0.82) + 0.48
+    # Standing rigging: dense lower shrouds + ratlines, topmast shrouds + ratlines, backstays + iron chainplates!
+    def add_shroud_bank(prefix, mast_y, hounds_z, top_z, tg_z, chain_ys, cw_y, n_rat, top_w):
+        uz = 0.82
+        t_c = max(0.0, min(1.0, (cw_y - Y_STERN) / (Y_BOW - Y_STERN)))
+        chain_z = herm_keel_z(t_c) + (herm_sheer_z(cw_y) - herm_keel_z(t_c)) * uz + 0.04
+        chain_x = herm_hull_w(cw_y, uz) + 0.36
+        hull_anchor_z = chain_z - 1.25
         for side in (-1, 1):
             for idx, cy in enumerate(chain_ys):
                 th.make_spar(
@@ -786,6 +790,14 @@ def build_hermione_rigging(mats):
                     (side * chain_x, cy, chain_z),
                     (side * 0.24, mast_y - idx * 0.06, hounds_z),
                     0.022, 0.019, mats["rigging"], segments=5,
+                )
+                # Deadeye (cap-de-mouton) & iron chainplate (cadène) bolting each shroud down into the hull
+                hx_low = herm_hull_w(cy, 0.64) - 0.02
+                th.make_spar(
+                    f"{prefix}Chainplate_{side}_{idx}",
+                    (side * hx_low, cy, hull_anchor_z),
+                    (side * chain_x, cy, chain_z + 0.06),
+                    0.024, 0.024, mats["iron"], segments=4,
                 )
             for r in range(n_rat):
                 fr = 0.05 + 0.88 * (r / max(1, n_rat - 1))
@@ -823,13 +835,23 @@ def build_hermione_rigging(mats):
                     (hounds_z + 0.18) * (1 - fr) + top_z * fr,
                 )
                 th.make_spar(f"{prefix}TopRat_{side}_{r}", q0, q1, 0.008, 0.008, mats["rope"], segments=4)
-            # Topmast & Topgallant Backstays
-            th.make_spar(f"{prefix}Backstay1_{side}", (side * chain_x, chain_ys[-1] - 0.6, chain_z), (side * 0.12, mast_y, top_z), 0.016, 0.014, mats["rigging"], segments=5)
-            th.make_spar(f"{prefix}Backstay2_{side}", (side * chain_x, chain_ys[-1] - 1.2, chain_z), (side * 0.08, mast_y, tg_z), 0.012, 0.011, mats["rigging"], segments=5)
+            # Topmast & Topgallant Backstays anchored squarely on the aft end of the chainwale + chainplates
+            bs1_y = chain_ys[-1] - 0.6
+            bs2_y = chain_ys[-1] - 1.2
+            th.make_spar(f"{prefix}Backstay1_{side}", (side * chain_x, bs1_y, chain_z), (side * 0.12, mast_y, top_z), 0.016, 0.014, mats["rigging"], segments=5)
+            th.make_spar(f"{prefix}Backstay2_{side}", (side * chain_x, bs2_y, chain_z), (side * 0.08, mast_y, tg_z), 0.012, 0.011, mats["rigging"], segments=5)
+            for bidx, by_bs in enumerate((bs1_y, bs2_y)):
+                hx_bs = herm_hull_w(by_bs, 0.64) - 0.02
+                th.make_spar(
+                    f"{prefix}BsChainplate_{side}_{bidx}",
+                    (side * hx_bs, by_bs, hull_anchor_z),
+                    (side * chain_x, by_bs, chain_z + 0.05),
+                    0.020, 0.020, mats["iron"], segments=4,
+                )
 
-    add_shroud_bank("Fore", 11.4, 17.5, 27.6, 34.8, [12.4, 11.6, 10.8, 10.0, 9.2], 2.75, 20, 1.48)
-    add_shroud_bank("Main", -2.90, 19.9, 31.8, 39.8, [-1.4, -2.4, -3.4, -4.4, -5.4], 2.75, 22, 1.72)
-    add_shroud_bank("Miz", -11.95, 16.2, 24.4, 30.2, [-11.0, -11.8, -12.6, -13.4], 3.35, 16, 1.18)
+    add_shroud_bank("Fore", 11.4, 17.5, 27.6, 34.8, [12.4, 11.6, 10.8, 10.0, 9.2], 10.2, 20, 1.48)
+    add_shroud_bank("Main", -2.90, 19.9, 31.8, 39.8, [-1.4, -2.4, -3.4, -4.4, -5.4], -4.0, 22, 1.72)
+    add_shroud_bank("Miz", -11.95, 16.2, 24.4, 30.2, [-11.0, -11.8, -12.6, -13.4], -12.8, 16, 1.18)
 
     # Heavy frigate forestays, jib stays & mainstays (supporting the 2 between-mast staysails!)
     th.make_spar("ForeStay", (0, 21.8, 7.20), (0, 11.4, 17.6), 0.036, 0.032, mats["rigging"], segments=6)
