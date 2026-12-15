@@ -13,8 +13,8 @@
     "preview": "vite preview",
     "electron": "electron .",
     "dist:itch-web": "npm run build && mkdir -p exports/itchio && rm -f exports/itchio/sailing-up-web-itchio.zip && (cd dist && zip -r -9 ../exports/itchio/sailing-up-web-itchio.zip .)",
-    "dist:electron": "npm run build && npx electron-builder --linux AppImage zip --win zip",
-    "dist:itch-all": "npm run dist:itch-web && npx electron-builder --linux AppImage zip --win zip",
+    "dist:electron": "npm run build && npx electron-builder --linux AppImage zip --win zip && node scripts/prepare_itch_electron.mjs",
+    "dist:itch-all": "npm run dist:itch-web && npx electron-builder --linux AppImage zip --win zip && node scripts/prepare_itch_electron.mjs",
     "publish:itch": "npm run dist:itch-all && ~/.local/bin/butler push dist phdemartin/sailing-up:html5 --userversion $npm_package_version && ~/.local/bin/butler push exports/itchio/win-unpacked phdemartin/sailing-up:windows --userversion $npm_package_version && ~/.local/bin/butler push exports/itchio/linux-unpacked phdemartin/sailing-up:linux --userversion $npm_package_version"
   },
   "build": {
