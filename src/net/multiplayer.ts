@@ -194,6 +194,19 @@ export class MultiplayerClient {
   }
 
   private getWsUrl(): string {
+    const isElectron = Boolean(
+      (window as unknown as { sailingUpDesktop?: { isElectron?: boolean } }).sailingUpDesktop?.isElectron
+    );
+    const host = window.location.hostname;
+    const isExternalEmbed =
+      isElectron ||
+      window.location.protocol === 'file:' ||
+      host.endsWith('.itch.zone') ||
+      host.endsWith('.itch.io') ||
+      host === 'itch.io';
+    if (isExternalEmbed) {
+      return 'wss://tallyho.demartinenchile.com/ws';
+    }
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}/ws`;
   }

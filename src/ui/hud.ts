@@ -300,6 +300,7 @@ export class NauticalHud {
   private readonly btnHudHideEl: HTMLButtonElement;
   private readonly btnHudRestoreEl: HTMLButtonElement;
   private readonly btnInstallAppEl: HTMLButtonElement;
+  private readonly btnQuitDesktopEl: HTMLButtonElement;
   private readonly elStartSpotSubtitle: HTMLElement;
   private fullscreenActive = false;
   private qualityLevel: QualityLevel;
@@ -794,6 +795,7 @@ export class NauticalHud {
                 <button type="button" class="wc-top-btn btn-welcome-multi"></button>
                 <button type="button" class="wc-top-btn btn-welcome-support"></button>
                 <button type="button" class="wc-top-btn btn-install-app hidden"></button>
+                <button type="button" class="wc-top-btn btn-quit-desktop hidden"></button>
               </div>
             </div>
           </div>
@@ -1112,6 +1114,12 @@ export class NauticalHud {
     this.btnHudHideEl = this.root.querySelector('.btn-hud-hide')!;
     this.btnHudRestoreEl = this.root.querySelector('.btn-hud-restore')!;
     this.btnInstallAppEl = this.welcomeEl.querySelector('.btn-install-app')!;
+    this.btnQuitDesktopEl = this.welcomeEl.querySelector('.btn-quit-desktop')!;
+    const desktopApi = (window as unknown as { sailingUpDesktop?: { isElectron?: boolean; quit?: () => void } }).sailingUpDesktop;
+    if (desktopApi?.isElectron && typeof desktopApi.quit === 'function') {
+      this.btnQuitDesktopEl.classList.remove('hidden');
+      this.btnQuitDesktopEl.addEventListener('click', () => desktopApi.quit?.());
+    }
     this.supportModalEl = this.root.querySelector('.support-modal')!;
     this.btnWelcomeSupport = this.welcomeEl.querySelector('.btn-welcome-support')!;
 
@@ -1320,6 +1328,8 @@ export class NauticalHud {
     this.btnHudRestoreEl.textContent = tr('👁 HUD', '👁 HUD');
     this.btnHudRestoreEl.title = tr('Afficher les instruments (I)', 'Show HUD (I)');
     this.btnInstallAppEl.textContent = tr('📲 Installer l’app', '📲 Install App');
+    this.btnQuitDesktopEl.textContent = tr('⏻ Quitter', '⏻ Quit');
+    this.btnQuitDesktopEl.title = tr('Quitter vers le bureau', 'Quit to Desktop');
 
     const btnHelp = this.root.querySelector<HTMLButtonElement>('.btn-help')!;
     btnHelp.textContent = tr('Menu', 'Menu');
@@ -3273,7 +3283,7 @@ export class NauticalHud {
   private updateWelcomeHeroBackdrop(boatId: BoatId) {
     if (this.heroBackdropBoatId === boatId) return;
     this.heroBackdropBoatId = boatId;
-    const url = `/assets/hero/${boatId}.jpg?v=6`;
+    const url = `./assets/hero/${boatId}.jpg?v=6`;
     const layerA = this.welcomeEl.querySelector<HTMLElement>('.wc-hero-layer-a');
     const layerB = this.welcomeEl.querySelector<HTMLElement>('.wc-hero-layer-b');
     if (!layerA || !layerB) return;

@@ -1,18 +1,58 @@
 {
   "name": "tally-ho-sailing-simulator",
   "version": "1.0.0",
+  "description": "Sailing Up — Historic Sailing Simulator (Tally Ho, Jolie Brise, L'Hermione, Duyfken & more)",
+  "author": "Philippe Demartin",
+  "license": "GPL-2.0",
   "private": true,
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "electron": "electron .",
+    "dist:itch-web": "npm run build && mkdir -p exports/itchio && rm -f exports/itchio/sailing-up-web-itchio.zip && (cd dist && zip -r -9 ../exports/itchio/sailing-up-web-itchio.zip .)",
+    "dist:electron": "npm run build && npx electron-builder --linux AppImage zip --win zip",
+    "dist:itch-all": "npm run dist:itch-web && npx electron-builder --linux AppImage zip --win zip",
+    "publish:itch": "npm run dist:itch-all && ~/.local/bin/butler push dist phdemartin/sailing-up:html5 --userversion $npm_package_version && ~/.local/bin/butler push exports/itchio/win-unpacked phdemartin/sailing-up:windows --userversion $npm_package_version && ~/.local/bin/butler push exports/itchio/linux-unpacked phdemartin/sailing-up:linux --userversion $npm_package_version"
+  },
+  "build": {
+    "appId": "com.demartinenchile.sailingup",
+    "productName": "Sailing Up",
+    "artifactName": "Sailing-Up-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "exports/itchio"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "linux": {
+      "target": [
+        "AppImage",
+        "zip"
+      ],
+      "category": "Game",
+      "icon": "public/icons/icon-512.png"
+    },
+    "win": {
+      "target": [
+        "zip"
+      ],
+      "signAndEditExecutable": false
+    }
   },
   "dependencies": {
     "three": "^0.175.0"
   },
   "devDependencies": {
     "@types/three": "^0.175.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.8.2",
     "vite": "^6.2.0"
   }
