@@ -209,6 +209,7 @@ export class TallyHoBoat {
   private portTellMat!: THREE.MeshStandardMaterial;
   private stbdTellMat!: THREE.MeshStandardMaterial;
   private reefRollMesh!: THREE.Mesh;
+  private foreReefRollMesh!: THREE.Mesh;
 
   private nameplateSprite: THREE.Sprite | null = null;
   private nameplateTex: THREE.CanvasTexture | null = null;
@@ -1644,6 +1645,10 @@ export class TallyHoBoat {
     this.reefRollMesh = new THREE.Mesh(rollGeom, this.sailMaterial);
     this.reefRollMesh.castShadow = true;
     this.hullGroup.add(this.reefRollMesh);
+    this.foreReefRollMesh = new THREE.Mesh(rollGeom, this.sailMaterial);
+    this.foreReefRollMesh.castShadow = true;
+    this.foreReefRollMesh.visible = false;
+    this.hullGroup.add(this.foreReefRollMesh);
   }
 
   private buildDynamicLines() {
@@ -1937,6 +1942,20 @@ export class TallyHoBoat {
       this.foreBoomPivot.rotation.y = p.boomAngle * 0.94;
     }
 
+    const mainHoistFactor = effStage1 * 0.65 + effStage2 * 0.35;
+    const schMainHoist = this.resolveSailHoist('mainSail', mainHoistFactor, dt);
+    const schMainStage1 = Math.min(1, schMainHoist / 0.65);
+    const schMainStage2 = Math.max(0, Math.min(1, (schMainHoist - 0.65) / 0.35));
+    const schForeHoist = isTwoMast ? this.resolveSailHoist('foreSail', mainHoistFactor, dt) : mainHoistFactor;
+    const schForeStage1 = isTwoMast ? Math.min(1, schForeHoist / 0.65) : effStage1;
+    const schForeStage2 = isTwoMast ? Math.max(0, Math.min(1, (schForeHoist - 0.65) / 0.35)) : effStage2;
+    const schSqTopHoist = isTopsailSchooner ? this.resolveSailHoist('foreSquareTopsail', squareTopsailHoist, dt) : squareTopsailHoist;
+    const schForeTopHoistRaw = isSchooner ? this.resolveSailHoist('foreTopsail', foreTopsailHoist, dt) : foreTopsailHoist;
+    const schForeTopHoist = Math.min(schForeTopHoistRaw, Math.max(0, (schForeHoist - 0.55) / 0.45));
+    const schFishHoist = isTwoMast ? this.resolveSailHoist('fisherman', fishermanHoist, dt) : fishermanHoist;
+    const schMainTopHoistRaw = this.resolveSailHoist('mainTopsail', effStage3, dt);
+    const schMainTopHoist = Math.min(schMainTopHoistRaw, Math.max(0, (schMainHoist - 0.55) / 0.45));
+
     let gaffThroatY: number;
     let gaffAngle: number;
     const loweredY = isTopsailSchooner
@@ -1963,12 +1982,13 @@ export class TallyHoBoat {
     const peakLowered = isFife ? FIFE_RIG.gaffPeakAngleLowered : RIG.gaffPeakAngleLowered;
     const peakReefed = isFife ? FIFE_RIG.gaffPeakAngleReefed : RIG.gaffPeakAngleReefed;
     const peakHoisted = isFife ? FIFE_RIG.gaffPeakAngleHoisted : RIG.gaffPeakAngleHoisted;
-    if (p.sailHoist <= reefSplit) {
-      gaffThroatY = THREE.MathUtils.lerp(loweredY, reefedY, effStage1);
-      gaffAngle = THREE.MathUtils.lerp(peakLowered, peakReefed, effStage1);
+    const mainBelowReef = schMainHoist <= 0.65;
+    if (mainBelowReef) {
+      gaffThroatY = THREE.MathUtils.lerp(loweredY, reefedY, schMainStage1);
+      gaffAngle = THREE.MathUtils.lerp(peakLowered, peakReefed, schMainStage1);
     } else {
-      gaffThroatY = THREE.MathUtils.lerp(reefedY, hoistedY, effStage2);
-      gaffAngle = THREE.MathUtils.lerp(peakReefed, peakHoisted, effStage2);
+      gaffThroatY = THREE.MathUtils.lerp(reefedY, hoistedY, schMainStage2);
+      gaffAngle = THREE.MathUtils.lerp(peakReefed, peakHoisted, schMainStage2);
     }
 
     const mainMastBaseY = isTopsailSchooner
@@ -2005,18 +2025,17 @@ export class TallyHoBoat {
     let foreGaffThroatZ = isTopsailSchooner ? JOHANNA_RIG.foreBoomPivot[2] : -4.44;
     const foreBoomAngle = p.boomAngle * 0.94;
     const foreGaffYaw = THREE.MathUtils.clamp(foreBoomAngle + boomSign * twistMag * 0.88, -1.12, 1.12);
-    const foreGaffAngle =
-      p.sailHoist <= reefSplit
-        ? THREE.MathUtils.lerp(RIG.gaffPeakAngleLowered, RIG.gaffPeakAngleReefed, effStage1)
-        : THREE.MathUtils.lerp(RIG.gaffPeakAngleReefed, RIG.gaffPeakAngleHoisted, effStage2);
+    const foreBelowReef = isTwoMast ? schForeHoist <= 0.65 : p.sailHoist <= reefSplit;
+    const foreGaffAngle = foreBelowReef
+      ? THREE.MathUtils.lerp(RIG.gaffPeakAngleLowered, RIG.gaffPeakAngleReefed, schForeStage1)
+      : THREE.MathUtils.lerp(RIG.gaffPeakAngleReefed, RIG.gaffPeakAngleHoisted, schForeStage2);
     if (isTwoMast) {
       const fLow = isTopsailSchooner ? JOHANNA_RIG.foreGaffLoweredY : 2.60;
       const fReef = isTopsailSchooner ? JOHANNA_RIG.foreGaffReefedY : 6.85;
       const fHigh = isTopsailSchooner ? JOHANNA_RIG.foreGaffHoistedY : 9.85;
-      foreGaffThroatY =
-        p.sailHoist <= reefSplit
-          ? THREE.MathUtils.lerp(fLow, fReef, effStage1)
-          : THREE.MathUtils.lerp(fReef, fHigh, effStage2);
+      foreGaffThroatY = foreBelowReef
+        ? THREE.MathUtils.lerp(fLow, fReef, schForeStage1)
+        : THREE.MathUtils.lerp(fReef, fHigh, schForeStage2);
       const foreSlopeZ = isTopsailSchooner
         ? (JOHANNA_RIG.foreCap[2] - JOHANNA_RIG.foreDeck[2]) / (JOHANNA_RIG.foreCap[1] - JOHANNA_RIG.foreDeck[1])
         : (-4.18 - -4.55) / (13.70 - 0.85);
@@ -2044,7 +2063,7 @@ export class TallyHoBoat {
       upperYardY = THREE.MathUtils.lerp(
         JOHANNA_RIG.upperYardLoweredY,
         JOHANNA_RIG.upperYardHoistedY,
-        squareTopsailHoist
+        schSqTopHoist
       );
       upperYardZ = JOHANNA_RIG.lowerYardZ + (upperYardY - JOHANNA_RIG.lowerYardY) * foreTopSlopeZ;
       if (this.foreLowerYardPivot) {
@@ -2104,7 +2123,7 @@ export class TallyHoBoat {
             : RIG.boomPivot[2]
     );
     this.reefRollMesh.rotation.y = p.boomAngle;
-    const reefBundle = p.sailHoist < 0.02 ? 1.15 : Math.max(0, 1.0 - effStage2) * 0.72;
+    const reefBundle = schMainHoist < 0.04 ? 1.15 : Math.max(0, 1.0 - schMainStage2) * 0.72;
     this.reefRollMesh.visible = reefBundle > 0.05;
     this.reefRollMesh.scale.set(
       0.85 + reefBundle * 0.4,
@@ -2118,15 +2137,24 @@ export class TallyHoBoat {
             : 1.0
     );
 
-    const mainHoistFactor = effStage1 * 0.65 + effStage2 * 0.35;
-    const schMainHoist = isTwoMast ? this.resolveSailHoist('mainSail', mainHoistFactor, dt) : mainHoistFactor;
-    const schMainStage1 = isTwoMast ? Math.min(1, schMainHoist * 1.5) : effStage1;
-    const schForeHoist = isTwoMast ? this.resolveSailHoist('foreSail', mainHoistFactor, dt) : mainHoistFactor;
-    const schForeStage1 = isTwoMast ? Math.min(1, schForeHoist * 1.5) : effStage1;
-    const schSqTopHoist = isTopsailSchooner ? this.resolveSailHoist('foreSquareTopsail', squareTopsailHoist, dt) : squareTopsailHoist;
-    const schForeTopHoist = isSchooner ? this.resolveSailHoist('foreTopsail', foreTopsailHoist, dt) : foreTopsailHoist;
-    const schFishHoist = isTwoMast ? this.resolveSailHoist('fisherman', fishermanHoist, dt) : fishermanHoist;
-    const schMainTopHoist = isTwoMast ? this.resolveSailHoist('mainTopsail', effStage3, dt) : effStage3;
+    if (isTwoMast) {
+      this.foreReefRollMesh.position.set(
+        0,
+        isTopsailSchooner ? JOHANNA_RIG.foreBoomPivot[1] : 2.04,
+        isTopsailSchooner ? JOHANNA_RIG.foreBoomPivot[2] : -4.44
+      );
+      this.foreReefRollMesh.rotation.y = foreBoomAngle;
+      const foreReefBundle = schForeHoist < 0.04 ? 1.15 : Math.max(0, 1.0 - schForeStage2) * 0.72;
+      this.foreReefRollMesh.visible = foreReefBundle > 0.05;
+      this.foreReefRollMesh.scale.set(
+        0.82 + foreReefBundle * 0.36,
+        0.82 + foreReefBundle * 0.36,
+        isTopsailSchooner ? JOHANNA_RIG.foreFootLength / RIG.mainFootLength : 0.48
+      );
+    } else {
+      this.foreReefRollMesh.visible = false;
+    }
+
     this.updateMainsail(
       p,
       schMainStage1,
@@ -2190,11 +2218,10 @@ export class TallyHoBoat {
     // Lower staysail, jib & flying jib cleanly onto the foredeck whenever the spinnaker or square course is hoisted
     // so there is NEVER any clipping or interference between the jibs and the spinnaker/square course.
     const headsailKeep = 1.0 - THREE.MathUtils.smoothstep(p.spinnakerHoist ?? 0, 0.02, 0.55);
-    const stayHoistEff = isTwoMast ? this.resolveSailHoist('staysail', effStage1, dt) * headsailKeep : effStage1 * headsailKeep;
-    const jibHoistEff = isTwoMast ? this.resolveSailHoist('jib', effStage2, dt) * headsailKeep : effStage2 * headsailKeep;
-    const flyJibHoistEff = isTwoMast
-      ? this.resolveSailHoist('flyingJib', effStage3, dt) * (isTopsailSchooner ? 1.0 : headsailKeep)
-      : effStage3 * (isTopsailSchooner ? 1.0 : headsailKeep);
+    const stayHoistEff = this.resolveSailHoist('staysail', effStage1, dt) * headsailKeep;
+    const jibHoistEff = this.resolveSailHoist('jib', effStage2, dt) * headsailKeep;
+    const flyJibHoistEff =
+      this.resolveSailHoist('flyingJib', effStage3, dt) * (isTopsailSchooner ? 1.0 : headsailKeep);
     const stayClew = this.updateHeadsail(
       this.staysail,
       stayHoistEff,
@@ -2226,7 +2253,8 @@ export class TallyHoBoat {
           : isFife
             ? FIFE_RIG.staysailClewY
             : RIG.staysailClewY,
-      p
+      p,
+      headsailKeep > 0.5
     );
     const jibClew = this.updateHeadsail(
       this.jib,
@@ -2259,7 +2287,8 @@ export class TallyHoBoat {
           : isFife
             ? FIFE_RIG.jibClewY
             : RIG.jibClewY,
-      p
+      p,
+      headsailKeep > 0.5
     );
     const flyingJibClew = this.updateHeadsail(
       this.flyingJib,
@@ -2292,7 +2321,8 @@ export class TallyHoBoat {
           : isFife
             ? FIFE_RIG.flyingJibClewY
             : RIG.flyingJibClewY,
-      p
+      p,
+      isTopsailSchooner || headsailKeep > 0.5
     );
     this.updateBurgee(p, isSchooner, isFife, isTopsailSchooner);
     this.updateRedEnsign(p, isTopsailSchooner);
@@ -2594,6 +2624,7 @@ export class TallyHoBoat {
     this.flyingJib.mesh.visible = false;
     this.spinnakerSail.mesh.visible = false;
     this.reefRollMesh.visible = false;
+    this.foreReefRollMesh.visible = false;
     this.runningBackstayMesh.visible = false;
     this.spinnakerPoleMesh.visible = false;
     this.spiGuyMesh.visible = false;
@@ -2877,6 +2908,7 @@ export class TallyHoBoat {
     this.flyingJib.mesh.visible = false;
     this.spinnakerSail.mesh.visible = false;
     this.reefRollMesh.visible = false;
+    this.foreReefRollMesh.visible = false;
     this.runningBackstayMesh.visible = false;
     this.spinnakerPoleMesh.visible = false;
     this.spiGuyMesh.visible = false;
@@ -3855,9 +3887,10 @@ export class TallyHoBoat {
     headTop: readonly [number, number, number],
     baseClewZ: number,
     clewY: number,
-    p: TallyHoUpdateParams
+    p: TallyHoUpdateParams,
+    keepFurledBundle = false
   ): THREE.Vector3 | null {
-    if (hoist < 0.02) {
+    if (!keepFurledBundle && hoist < 0.02) {
       sail.mesh.visible = false;
       return null;
     }
@@ -3866,18 +3899,33 @@ export class TallyHoBoat {
     const { geom, uSegs, vSegs } = sail;
     const pos = geom.attributes.position as THREE.BufferAttribute;
 
+    const effHoist = Math.max(0.0, Math.min(1.0, hoist));
+    const furlBlend = keepFurledBundle ? 1.0 - THREE.MathUtils.smoothstep(effHoist, 0.0, 0.16) : 0.0;
+
+    // Furled canvas bundle axis along the stay foot / bowsprit
+    const stDx = headTop[0] - tack[0];
+    const stDy = headTop[1] - tack[1];
+    const stDz = headTop[2] - tack[2];
+    const stLen = Math.hypot(stDx, stDy, stDz) || 1;
+    const axX = stDx / stLen, axY = stDy / stLen, axZ = stDz / stLen;
+    const upY = axZ, upZ = -axY;
+    const upLen = Math.hypot(upY, upZ) || 1;
+    const b1Y = upY / upLen, b1Z = upZ / upLen;
+    const furlLen = Math.min(2.1, stLen * 0.22);
+    const furlRad = 0.17;
+
     // Swing headsail clew along a true hinged arc around its stay so easing opens all headsails wide!
     const footLen = Math.max(2.0, baseClewZ - tack[2]);
     const headYaw = (0.14 + p.headsailTrim * 1.12) * p.headsailSide; // ~8 deg hauled -> ~72 deg eased
     const clewX = Math.sin(headYaw) * footLen;
     const clewZ = tack[2] + Math.cos(headYaw) * footLen;
-    const actualHeadY = THREE.MathUtils.lerp(tack[1] + 0.5, headTop[1], hoist);
-    const actualHeadZ = THREE.MathUtils.lerp(tack[2], headTop[2], hoist);
-    const actualClewY = THREE.MathUtils.lerp(tack[1], clewY, hoist);
+    const actualHeadY = THREE.MathUtils.lerp(tack[1] + 0.5, headTop[1], effHoist);
+    const actualHeadZ = THREE.MathUtils.lerp(tack[2], headTop[2], effHoist);
+    const actualClewY = THREE.MathUtils.lerp(tack[1], clewY, effHoist);
 
     // Dynamic trim-driven camber: flat & aerodynamic when hauled tight, deeply rounded & loose when eased!
     const trimEase = THREE.MathUtils.clamp(p.headsailTrim, 0, 1);
-    const camber = (0.28 + 0.28 * p.windPressure) * THREE.MathUtils.lerp(0.62, 1.95, trimEase) * hoist;
+    const camber = (0.28 + 0.28 * p.windPressure) * THREE.MathUtils.lerp(0.62, 1.95, trimEase) * effHoist;
 
     for (let iv = 0; iv <= vSegs; iv++) {
       const v = iv / vSegs;
@@ -3897,6 +3945,11 @@ export class TallyHoBoat {
       const perpX = p.headsailSide * (stayDirZ / perpLen);
       const perpZ = -p.headsailSide * ((leechX - luffX) / perpLen);
 
+      const taper = Math.sin(v * Math.PI) * 0.80 + 0.20;
+      const rcX = tack[0] + axX * (v * furlLen);
+      const rcY = tack[1] + axY * (v * furlLen) + 0.06;
+      const rcZ = tack[2] + axZ * (v * furlLen);
+
       for (let iu = 0; iu <= uSegs; iu++) {
         const u = iu / uSegs;
         let x = THREE.MathUtils.lerp(luffX, leechX, u);
@@ -3910,14 +3963,25 @@ export class TallyHoBoat {
           p.luffFactor * 0.22 * Math.sin(p.time * 19.5 - u * 10.0 + v * 6.0) * Math.sin(u * Math.PI) * luffEdgeWeight;
         x += perpX * (belly + flutter);
         z += perpZ * (belly + flutter);
-        y -= (1.0 - v) * Math.sin(u * Math.PI) * 0.24 * trimEase * hoist;
+        y -= (1.0 - v) * Math.sin(u * Math.PI) * 0.24 * trimEase * effHoist;
+
+        if (furlBlend > 0.001) {
+          const ang = u * Math.PI * 2;
+          const rLocal = furlRad * taper;
+          const rx = rcX + Math.sin(ang) * rLocal;
+          const ry = rcY + b1Y * Math.cos(ang) * rLocal;
+          const rz = rcZ + b1Z * Math.cos(ang) * rLocal;
+          x = THREE.MathUtils.lerp(x, rx, furlBlend);
+          y = THREE.MathUtils.lerp(y, ry, furlBlend);
+          z = THREE.MathUtils.lerp(z, rz, furlBlend);
+        }
 
         pos.setXYZ(iv * (uSegs + 1) + iu, x, y, z);
       }
     }
     pos.needsUpdate = true;
     geom.computeVertexNormals();
-    return new THREE.Vector3(clewX, actualClewY, clewZ);
+    return effHoist >= 0.03 ? new THREE.Vector3(clewX, actualClewY, clewZ) : null;
   }
 
   private updateSpinnaker(
@@ -4460,8 +4524,7 @@ export class TallyHoBoat {
   // ── Direct-Click Individual Sail Management (Tall Ships & Multi-Mast Schooners) ──
 
   public supportsIndividualSails(): boolean {
-    const rt = getBoatSpec(this.boatId).rigType;
-    return rt === 'frigate_3m' || rt === 'dutch_jacht' || rt === 'topsail_schooner' || rt === 'schooner';
+    return true;
   }
 
   private getInteractiveSailDefs(): Array<{
@@ -4516,7 +4579,7 @@ export class TallyHoBoat {
       }> = [
         { key: 'mainSail', mesh: this.mainSail.mesh, spareHandle: this.boomPivot, labelFr: 'Grand-voile', labelEn: 'Mainsail', areaWeight: 0.28, heightWeight: 0.42, foreAftBias: 0.55 },
         { key: 'foreSail', mesh: this.foreSail.mesh, spareHandle: this.foreBoomPivot, labelFr: 'Misaine', labelEn: 'Foresail', areaWeight: 0.22, heightWeight: 0.40, foreAftBias: -0.15 },
-        { key: 'mainTopsail', mesh: this.topsail.mesh, labelFr: 'Flèche GV', labelEn: 'Main Topsail', areaWeight: 0.10, heightWeight: 0.88, foreAftBias: 0.55 },
+        { key: 'mainTopsail', mesh: this.topsail.mesh, spareHandle: this.gaffPivot, labelFr: 'Flèche GV', labelEn: 'Main Topsail', areaWeight: 0.10, heightWeight: 0.88, foreAftBias: 0.55 },
         { key: 'fisherman', mesh: this.fishermanSail.mesh, labelFr: 'Voile d’étai', labelEn: 'Fisherman Staysail', areaWeight: 0.09, heightWeight: 0.80, foreAftBias: 0.15 },
         { key: 'staysail', mesh: this.staysail.mesh, labelFr: 'Trinquette', labelEn: 'Staysail', areaWeight: 0.09, heightWeight: 0.34, foreAftBias: -0.65 },
         { key: 'jib', mesh: this.jib.mesh, labelFr: 'Foc', labelEn: 'Jib', areaWeight: 0.09, heightWeight: 0.40, foreAftBias: -0.85 },
@@ -4537,6 +4600,7 @@ export class TallyHoBoat {
         list.push({
           key: 'foreTopsail',
           mesh: this.foreTopsail.mesh,
+          spareHandle: this.foreGaffPivot,
           labelFr: 'Flèche de misaine',
           labelEn: 'Fore Topsail',
           areaWeight: 0.08,
@@ -4546,7 +4610,14 @@ export class TallyHoBoat {
       }
       return list;
     }
-    return [];
+    // Single-masted gaff cutters (Tally Ho, Jolie Brise) & Fife 15m JI (Tuiga, The Lady Anne, Pen Duick)
+    return [
+      { key: 'mainSail', mesh: this.mainSail.mesh, spareHandle: this.boomPivot, labelFr: 'Grand-voile', labelEn: 'Mainsail', areaWeight: 0.44, heightWeight: 0.44, foreAftBias: 0.35 },
+      { key: 'mainTopsail', mesh: this.topsail.mesh, spareHandle: this.gaffPivot, labelFr: 'Flèche', labelEn: 'Topsail', areaWeight: 0.14, heightWeight: 0.90, foreAftBias: 0.30 },
+      { key: 'staysail', mesh: this.staysail.mesh, labelFr: 'Trinquette', labelEn: 'Staysail', areaWeight: 0.15, heightWeight: 0.34, foreAftBias: -0.60 },
+      { key: 'jib', mesh: this.jib.mesh, labelFr: 'Foc', labelEn: 'Jib', areaWeight: 0.16, heightWeight: 0.42, foreAftBias: -0.85 },
+      { key: 'flyingJib', mesh: this.flyingJib.mesh, labelFr: 'Clin-foc', labelEn: 'Flying Jib', areaWeight: 0.11, heightWeight: 0.65, foreAftBias: -1.0 },
+    ];
   }
 
   private resolveSailHoist(key: string, defaultHoist: number, dt: number): number {
@@ -4660,6 +4731,18 @@ export class TallyHoBoat {
     const curTarget = this.sailOverrides.get(key) ?? 0;
     const nextTarget = curTarget > 0.5 ? 0 : 1;
     this.sailOverrides.set(key, nextTarget);
+
+    // Authentic gaff-rig coupling: a gaff topsail ("flèche") cannot fly without its gaff sail hoisted!
+    if (key === 'mainSail' && nextTarget === 0 && this.sailOverrides.has('mainTopsail')) {
+      this.sailOverrides.set('mainTopsail', 0);
+    } else if (key === 'mainTopsail' && nextTarget === 1 && this.sailOverrides.has('mainSail')) {
+      this.sailOverrides.set('mainSail', 1);
+    } else if (key === 'foreSail' && nextTarget === 0 && this.sailOverrides.has('foreTopsail')) {
+      this.sailOverrides.set('foreTopsail', 0);
+    } else if (key === 'foreTopsail' && nextTarget === 1 && this.sailOverrides.has('foreSail')) {
+      this.sailOverrides.set('foreSail', 1);
+    }
+
     return this.getSailInfo(key);
   }
 
