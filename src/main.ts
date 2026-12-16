@@ -420,8 +420,8 @@ async function bootstrap() {
   );
   const syncOceanBoatScale = (bId: BoatId) => {
     const r = getBoatSpec(bId).rigType;
-    const lenS = r === 'frigate_3m' ? 2.95 : r === 'dutch_jacht' ? 1.26 : 1.0;
-    const beamS = r === 'frigate_3m' ? 2.75 : r === 'dutch_jacht' ? 1.42 : 1.0;
+    const lenS = bId === 'victory' ? 3.92 : r === 'frigate_3m' ? 2.95 : r === 'dutch_jacht' ? 1.26 : 1.0;
+    const beamS = bId === 'victory' ? 4.02 : r === 'frigate_3m' ? 2.75 : r === 'dutch_jacht' ? 1.42 : 1.0;
     ocean.setBoatClass(r === 'fife15mr', lenS, beamS);
   };
   syncOceanBoatScale(activeBoatId);
@@ -1446,6 +1446,17 @@ async function bootstrap() {
     if (e.button === 2) rightMouseDown = false;
   });
 
+  canvas.addEventListener('dblclick', (e) => {
+    if (hud.welcomeOpen || hud.chartOpen || hud.multiOpen) return;
+    if (
+      camCtrl.mode === 'OVERLOOK' &&
+      camCtrl.dronePanOffset.lengthSq() > 0.01 &&
+      !pickInteractiveSail(e.clientX, e.clientY)
+    ) {
+      camCtrl.resetDronePan();
+    }
+  });
+
   window.addEventListener('mousemove', (e) => {
     if (hud.welcomeOpen || hud.chartOpen || hud.multiOpen) {
       hideSailHover();
@@ -1459,7 +1470,11 @@ async function bootstrap() {
 
     if (rightMouseDown || leftMouseDown) {
       hideSailHover();
-      camCtrl.lookOrbit(dx, dy);
+      if (camCtrl.mode === 'OVERLOOK' && (rightMouseDown || e.ctrlKey)) {
+        camCtrl.panDrone(dx, dy);
+      } else {
+        camCtrl.lookOrbit(dx, dy);
+      }
     } else if (!paused && !(e.target as HTMLElement | null)?.closest?.('.glass, button, input, .welcome-overlay, .chart-modal, .multi-modal')) {
       pendingSteerNormX = THREE.MathUtils.clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
       const nowMs = performance.now();

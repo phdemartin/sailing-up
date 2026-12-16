@@ -1,7 +1,7 @@
 {
   "name": "tally-ho-sailing-simulator",
-  "version": "1.0.5",
-  "description": "Sailing Up — Historic Sailing Simulator (Tally Ho, Jolie Brise, L'Hermione, Duyfken & more)",
+  "version": "1.0.6",
+  "description": "Sailing Up — Historic Sailing Simulator (Tally Ho, Jolie Brise, HMS Victory, L'Hermione, Duyfken & more)",
   "author": "Philippe Demartin",
   "license": "GPL-2.0",
   "private": true,

@@ -179,6 +179,7 @@ export class TallyHoBoat {
   private redEnsign!: SailMesh;
   private ensignMat!: THREE.MeshStandardMaterial;
   private ensignTexUK: THREE.CanvasTexture | null = null;
+  private ensignTexWhite: THREE.CanvasTexture | null = null;
   private ensignTexFR: THREE.CanvasTexture | null = null;
   private ensignTexVOC: THREE.CanvasTexture | null = null;
   private portTelltale!: SailMesh;
@@ -418,16 +419,20 @@ export class TallyHoBoat {
     if ((isTopsailSchooner || isDutchJacht || isFrigate) && this.ensignMat) {
       const targetTex = isDutchJacht
         ? this.ensignTexVOC
-        : boatId === 'la-belle-poule' || isFrigate
-          ? this.ensignTexFR
-          : this.ensignTexUK;
+        : boatId === 'victory'
+          ? this.ensignTexWhite
+          : boatId === 'la-belle-poule' || isFrigate
+            ? this.ensignTexFR
+            : this.ensignTexUK;
       if (targetTex && this.ensignMat.map !== targetTex) {
         this.ensignMat.map = targetTex;
         this.ensignMat.needsUpdate = true;
       }
     }
-    const mastY = isFrigate
-      ? 51.30
+    const mastY = boatId === 'victory'
+      ? 62.55
+      : isFrigate
+        ? 51.30
       : isDutchJacht
         ? 21.30
       : isTopsailSchooner
@@ -437,8 +442,12 @@ export class TallyHoBoat {
           : isFife
             ? FIFE_RIG.topmastTruck[1] - 0.12
             : 18.08;
-    const mastZ = isDutchJacht
-      ? -0.10
+    const mastZ = boatId === 'victory'
+      ? 4.06
+      : isFrigate
+        ? 3.70
+      : isDutchJacht
+        ? -0.10
       : isTopsailSchooner
         ? JOHANNA_RIG.mainTopmastTruck[2]
         : isSchooner
@@ -1199,6 +1208,61 @@ export class TallyHoBoat {
     return tex;
   }
 
+  private createWhiteEnsignTexture(): THREE.CanvasTexture {
+    // Authentic 1805 Royal Navy White Ensign (Nelson's Trafalgar flagship HMS Victory!)
+    const w = 512;
+    const h = 256;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d')!;
+
+    ctx.fillStyle = '#f6f3ea';
+    ctx.fillRect(0, 0, w, h);
+
+    // Full-field crimson St George's Cross
+    ctx.fillStyle = '#c41e24';
+    ctx.fillRect(w * 0.455, 0, w * 0.09, h);
+    ctx.fillRect(0, h * 0.41, w, h * 0.18);
+
+    // Union Jack in upper-hoist canton
+    const cw = w * 0.455;
+    const ch = h * 0.41;
+    ctx.fillStyle = '#0c2364';
+    ctx.fillRect(0, 0, cw, ch);
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = ch * 0.20;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(cw, ch);
+    ctx.moveTo(cw, 0);
+    ctx.lineTo(0, ch);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#c81d25';
+    ctx.lineWidth = ch * 0.09;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(cw, ch);
+    ctx.moveTo(cw, 0);
+    ctx.lineTo(0, ch);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cw * 0.40, 0, cw * 0.20, ch);
+    ctx.fillRect(0, ch * 0.36, cw, ch * 0.28);
+
+    ctx.fillStyle = '#c81d25';
+    ctx.fillRect(cw * 0.44, 0, cw * 0.12, ch);
+    ctx.fillRect(0, ch * 0.41, cw, ch * 0.18);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
   private createFrenchEnsignTexture(): THREE.CanvasTexture {
     const w = 512;
     const h = 256;
@@ -1482,15 +1546,18 @@ export class TallyHoBoat {
     this.foreBurgee.mesh.visible = isTwoMast;
 
     this.ensignTexUK = this.createRedEnsignTexture();
+    this.ensignTexWhite = this.createWhiteEnsignTexture();
     this.ensignTexFR = this.createFrenchEnsignTexture();
     this.ensignTexVOC = this.createDutchVOCEnsignTexture();
     this.ensignMat = new THREE.MeshStandardMaterial({
       map:
         this.boatId === 'duyfken'
           ? this.ensignTexVOC
-          : this.boatId === 'la-belle-poule'
-            ? this.ensignTexFR
-            : this.ensignTexUK,
+          : this.boatId === 'victory'
+            ? this.ensignTexWhite
+            : this.boatId === 'la-belle-poule' || this.boatId === 'hermione'
+              ? this.ensignTexFR
+              : this.ensignTexUK,
       roughness: 0.78,
       emissive: 0x161218,
       emissiveIntensity: 0.06,
@@ -2779,11 +2846,13 @@ export class TallyHoBoat {
     const normX = -sinY;
     const normZ = -cosY;
     const sailDrop = Math.max(0.5, headY - footY);
+    const ease = THREE.MathUtils.clamp(p.mainTrim, 0, 1);
     const bellyMag =
       bellyScale *
-      (0.20 * sailDrop + 0.55 * p.windPressure) *
+      (0.22 * sailDrop + 0.62 * p.windPressure) *
+      THREE.MathUtils.lerp(0.94, 1.22, ease) *
       hoist *
-      (0.62 + 0.38 * Math.sin(Math.min(Math.PI, Math.abs(p.awaRad))));
+      (0.66 + 0.34 * Math.sin(Math.min(Math.PI, Math.abs(p.awaRad))));
 
     let clewL: [number, number, number] = headL;
     let clewR: [number, number, number] = headR;
@@ -2795,9 +2864,9 @@ export class TallyHoBoat {
       const halfSpan = span * 0.5;
       const baseY = THREE.MathUtils.lerp(footY, headY, v);
 
-      // Authentic square-sail aerodynamics: ROUND VERTICAL BARREL across the ENTIRE width (including side edges!)
-      const verticalArc = Math.pow(Math.sin(v * Math.PI), 0.78);
-      const footBelly = (1.0 - v) * (1.0 - v) * 0.22;
+      // Authentic square-sail aerodynamics: ROUND VERTICAL BARREL billowing cleanly forward of the shrouds!
+      const verticalArc = Math.pow(Math.sin(v * Math.PI), 0.74);
+      const footBelly = Math.pow(1.0 - v, 1.35) * THREE.MathUtils.lerp(0.28, 0.44, ease);
 
       for (let iu = 0; iu <= uSegs; iu++) {
         const u = iu / uSegs; // 0 = port, 1 = stbd
@@ -2805,15 +2874,15 @@ export class TallyHoBoat {
         const across = s * halfSpan;
         let x = across * cosY;
         let z = mastZ - across * sinY;
-        // Classic 17th-century high arched roach on the foot of square sails
+        // Classic 18th-century arched roach on the foot of square sails
         const roachY = (1.0 - v) * (1.0 - s * s) * roachHeight * hoist;
         const y = baseY + roachY;
 
-        // 76% full cylindrical belly even on port & stbd leeches, rising smoothly to 100% at centerline!
-        const acrossProfile = 0.76 + 0.24 * Math.sin(u * Math.PI);
-        // Bottom corners (clews) pulled back slightly by sheets/tacks
-        const clewRestraint = 1.0 - 0.78 * (1.0 - v) * (1.0 - v) * s * s;
-        const draft = bellyMag * (verticalArc * acrossProfile + footBelly * (1.0 - s * s)) * clewRestraint * (1.0 - p.luffFactor * 0.32);
+        // 80% full cylindrical belly across the entire width, rising smoothly to 100% at centerline!
+        const acrossProfile = 0.80 + 0.20 * Math.sin(u * Math.PI);
+        // Eased sheets let the bottom clews float gently forward clear of the leeward shrouds!
+        const clewRestraint = 1.0 - THREE.MathUtils.lerp(0.52, 0.34, ease) * (1.0 - v) * (1.0 - v) * s * s;
+        const draft = bellyMag * (verticalArc * acrossProfile + footBelly * (0.65 + 0.35 * (1.0 - s * s))) * clewRestraint * (1.0 - p.luffFactor * 0.32);
         const flutter =
           p.luffFactor * 0.22 * Math.sin(p.time * 16.0 - u * 7.5 + v * 4.5) * (0.45 + 0.55 * Math.sin(u * Math.PI)) * (1.0 - v);
 
@@ -2949,13 +3018,16 @@ export class TallyHoBoat {
     const topStayHoist = this.resolveSailHoist('topStaysail', topsailHoist, dt);
     const civadiereHoist = this.resolveSailHoist('civadiere', topsailHoist, dt);
 
-    // Responsive yard bracing: p.mainTrim = 0 (bordé/close-hauled) -> braced sharp ~54 deg; p.mainTrim = 1 (choqué/downwind) -> square!
+    // Responsive yard bracing with authentic shroud-stop: on 18th-century square-riggers (HMS Victory & L'Hermione),
+    // the lower yards physically rest against the leeward shrouds at ~34-36 deg (~0.60 rad) instead of clipping through ratlines!
     const tackSign = p.awaRad >= 0 ? 1 : -1;
-    const yardYaw = tackSign * THREE.MathUtils.lerp(0.94, 0.10, p.mainTrim);
+    const yardYaw = tackSign * THREE.MathUtils.lerp(0.60, 0.08, p.mainTrim);
 
-    // 1. Foremast (1:1 scale S=1.242: y_bl=+11.75/+11.82/+11.84 -> z=-14.59/-14.68/-14.70)
-    const foreTopY = THREE.MathUtils.lerp(22.85, 33.45, ftHoist);
-    const foreTgallY = THREE.MathUtils.lerp(35.27, 42.65, ftgHoist);
+    const isVic = this.boatId === 'victory';
+
+    // 1. Foremast
+    const foreTopY = THREE.MathUtils.lerp(isVic ? 27.20 : 22.85, isVic ? 41.20 : 33.45, ftHoist);
+    const foreTgallY = THREE.MathUtils.lerp(isVic ? 42.20 : 35.27, isVic ? 52.80 : 42.65, ftgHoist);
     if (this.hermForeLowerYardPivot) this.hermForeLowerYardPivot.rotation.y = yardYaw;
     if (this.hermForeTopYardPivot) {
       this.hermForeTopYardPivot.position.y = foreTopY;
@@ -2965,13 +3037,25 @@ export class TallyHoBoat {
       this.hermForeTgallYardPivot.position.y = foreTgallY;
       this.hermForeTgallYardPivot.rotation.y = yardYaw * 1.06;
     }
-    const fc = this.updateSquareSailPanel(this.duyfForeCourse, fcHoist, -14.59, 20.15, 7.65, 18.6, 16.4, yardYaw, p, 1.85, 1.15);
-    const ft = this.updateSquareSailPanel(this.duyfForeTopsail, ftHoist, -14.68, foreTopY - 0.08, 20.35, 13.4, 18.2, yardYaw * 1.03, p, 0.85, 1.08);
-    const ftg = this.updateSquareSailPanel(this.hermForeTgall, ftgHoist, -14.70, foreTgallY - 0.06, 33.65, 8.9, 13.0, yardYaw * 1.06, p, 0.48, 1.02);
+    const fc = this.updateSquareSailPanel(
+      this.duyfForeCourse, fcHoist,
+      isVic ? -16.85 : -14.59, isVic ? 23.80 : 20.15, isVic ? 10.80 : 7.65,
+      isVic ? 25.4 : 18.6, isVic ? 22.6 : 16.4, yardYaw, p, isVic ? 2.40 : 1.85, 1.15
+    );
+    const ft = this.updateSquareSailPanel(
+      this.duyfForeTopsail, ftHoist,
+      isVic ? -16.95 : -14.68, foreTopY - 0.10, isVic ? 24.05 : 20.35,
+      isVic ? 18.8 : 13.4, isVic ? 24.8 : 18.2, yardYaw * 1.03, p, isVic ? 1.15 : 0.85, 1.08
+    );
+    const ftg = this.updateSquareSailPanel(
+      this.hermForeTgall, ftgHoist,
+      isVic ? -17.00 : -14.70, foreTgallY - 0.08, isVic ? 41.40 : 33.65,
+      isVic ? 12.6 : 8.9, isVic ? 18.2 : 13.0, yardYaw * 1.06, p, isVic ? 0.65 : 0.48, 1.02
+    );
 
-    // 2. Mainmast (authentically aft of midships! y_bl=-2.45/-2.42/-2.44 -> z=+3.04/+3.01/+3.03)
-    const mainTopY = THREE.MathUtils.lerp(25.90, 38.45, mtHoist);
-    const mainTgallY = THREE.MathUtils.lerp(40.55, 48.95, mtgHoist);
+    // 2. Mainmast (authentically aft of midships!)
+    const mainTopY = THREE.MathUtils.lerp(isVic ? 30.60 : 25.90, isVic ? 46.80 : 38.45, mtHoist);
+    const mainTgallY = THREE.MathUtils.lerp(isVic ? 47.80 : 40.55, isVic ? 59.80 : 48.95, mtgHoist);
     if (this.hermMainLowerYardPivot) this.hermMainLowerYardPivot.rotation.y = yardYaw * 0.96;
     if (this.hermMainTopYardPivot) {
       this.hermMainTopYardPivot.position.y = mainTopY;
@@ -2981,13 +3065,25 @@ export class TallyHoBoat {
       this.hermMainTgallYardPivot.position.y = mainTgallY;
       this.hermMainTgallYardPivot.rotation.y = yardYaw * 1.04;
     }
-    const mc = this.updateSquareSailPanel(this.duyfMainCourse, mcHoist, 3.04, 22.88, 7.85, 21.8, 19.2, yardYaw * 0.96, p, 2.20, 1.18);
-    const mt = this.updateSquareSailPanel(this.duyfMainTopsail, mtHoist, 3.01, mainTopY - 0.08, 23.10, 15.6, 21.3, yardYaw * 1.00, p, 0.95, 1.08);
-    const mtg = this.updateSquareSailPanel(this.hermMainTgall, mtgHoist, 3.03, mainTgallY - 0.06, 38.70, 10.4, 15.1, yardYaw * 1.04, p, 0.55, 1.02);
+    const mc = this.updateSquareSailPanel(
+      this.duyfMainCourse, mcHoist,
+      isVic ? 3.35 : 3.04, isVic ? 26.80 : 22.88, isVic ? 11.20 : 7.85,
+      isVic ? 29.6 : 21.8, isVic ? 26.2 : 19.2, yardYaw * 0.96, p, isVic ? 2.85 : 2.20, 1.18
+    );
+    const mt = this.updateSquareSailPanel(
+      this.duyfMainTopsail, mtHoist,
+      isVic ? 3.30 : 3.01, mainTopY - 0.10, isVic ? 27.05 : 23.10,
+      isVic ? 21.6 : 15.6, isVic ? 28.8 : 21.3, yardYaw * 1.00, p, isVic ? 1.25 : 0.95, 1.08
+    );
+    const mtg = this.updateSquareSailPanel(
+      this.hermMainTgall, mtgHoist,
+      isVic ? 3.35 : 3.03, mainTgallY - 0.08, isVic ? 47.05 : 38.70,
+      isVic ? 14.6 : 10.4, isVic ? 21.0 : 15.1, yardYaw * 1.04, p, isVic ? 0.72 : 0.55, 1.02
+    );
 
-    // 3. Mizzenmast (y_bl=-11.65/-11.68/-11.70 -> z=+14.47/+14.51/+14.53)
-    const mizTopY = THREE.MathUtils.lerp(21.11, 29.55, mztHoist);
-    const mizTgallY = THREE.MathUtils.lerp(31.17, 37.05, mztgHoist);
+    // 3. Mizzenmast
+    const mizTopY = THREE.MathUtils.lerp(isVic ? 24.80 : 21.11, isVic ? 35.80 : 29.55, mztHoist);
+    const mizTgallY = THREE.MathUtils.lerp(isVic ? 36.80 : 31.17, isVic ? 44.80 : 37.05, mztgHoist);
     if (this.hermMizLowerYardPivot) this.hermMizLowerYardPivot.rotation.y = yardYaw * 0.92;
     if (this.hermMizTopYardPivot) {
       this.hermMizTopYardPivot.position.y = mizTopY;
@@ -2997,84 +3093,142 @@ export class TallyHoBoat {
       this.hermMizTgallYardPivot.position.y = mizTgallY;
       this.hermMizTgallYardPivot.rotation.y = yardYaw * 1.00;
     }
-    const mzt = this.updateSquareSailPanel(this.hermMizTop, mztHoist, 14.51, mizTopY - 0.08, 18.95, 10.6, 14.6, yardYaw * 0.96, p, 0.65, 1.05);
-    const mztg = this.updateSquareSailPanel(this.hermMizTgall, mztgHoist, 14.53, mizTgallY - 0.06, 29.75, 7.0, 10.2, yardYaw * 1.00, p, 0.38, 1.00);
+    const mzt = this.updateSquareSailPanel(
+      this.hermMizTop, mztHoist,
+      isVic ? 17.95 : 14.51, mizTopY - 0.10, isVic ? 22.05 : 18.95,
+      isVic ? 14.6 : 10.6, isVic ? 19.6 : 14.6, yardYaw * 0.96, p, isVic ? 0.85 : 0.65, 1.05
+    );
+    const mztg = this.updateSquareSailPanel(
+      this.hermMizTgall, mztgHoist,
+      isVic ? 18.00 : 14.53, mizTgallY - 0.08, isVic ? 36.05 : 29.75,
+      isVic ? 9.8 : 7.0, isVic ? 14.0 : 10.2, yardYaw * 1.00, p, isVic ? 0.50 : 0.38, 1.00
+    );
 
-    const spankerYaw = THREE.MathUtils.clamp(p.boomAngle * 0.82, -1.0, 1.0);
+    const spankerYaw = THREE.MathUtils.clamp(p.boomAngle * 0.74, -0.78, 0.78);
     if (this.hermSpankerBoomPivot) this.hermSpankerBoomPivot.rotation.y = spankerYaw;
     const spankerClew = this.updateFrigateSpanker(spankerHoist, spankerYaw, p);
 
-    // 4. Live-trimmed Jibs (bow) + TWO Between-Mast Staysails (voiles d'étai entre misaine et grand mât — Photo 1!)
+    // 4. Live-trimmed Jibs (bow) + TWO Between-Mast Staysails
     const jibSide = p.headsailSide >= 0 ? 1 : -1;
     const jibEase = p.mainTrim;
-    const innerClew: [number, number, number] = [
-      jibSide * THREE.MathUtils.lerp(1.6, 7.0, jibEase),
-      THREE.MathUtils.lerp(9.6, 10.6, jibEase),
-      THREE.MathUtils.lerp(-20.4, -23.0, jibEase),
-    ];
-    const outerClew: [number, number, number] = [
-      jibSide * THREE.MathUtils.lerp(2.0, 8.8, jibEase),
-      THREE.MathUtils.lerp(12.2, 13.5, jibEase),
-      THREE.MathUtils.lerp(-24.4, -28.0, jibEase),
-    ];
-    this.updateFrigateJib(this.duyfSpritSail, innerJibHoist, [0, 10.75, -28.4], [0, 23.2, -14.8], innerClew, jibSide, p);
-    this.updateFrigateJib(this.hermOuterJib, outerJibHoist, [0, 14.85, -37.8], [0, 33.4, -14.8], outerClew, jibSide, p);
+    const innerClew: [number, number, number] = isVic
+      ? [
+          jibSide * THREE.MathUtils.lerp(2.2, 9.2, jibEase),
+          THREE.MathUtils.lerp(13.2, 14.4, jibEase),
+          THREE.MathUtils.lerp(-27.4, -30.6, jibEase),
+        ]
+      : [
+          jibSide * THREE.MathUtils.lerp(1.6, 7.0, jibEase),
+          THREE.MathUtils.lerp(9.6, 10.6, jibEase),
+          THREE.MathUtils.lerp(-20.4, -23.0, jibEase),
+        ];
+    const outerClew: [number, number, number] = isVic
+      ? [
+          jibSide * THREE.MathUtils.lerp(2.6, 11.2, jibEase),
+          THREE.MathUtils.lerp(16.2, 17.6, jibEase),
+          THREE.MathUtils.lerp(-32.8, -36.6, jibEase),
+        ]
+      : [
+          jibSide * THREE.MathUtils.lerp(2.0, 8.8, jibEase),
+          THREE.MathUtils.lerp(12.2, 13.5, jibEase),
+          THREE.MathUtils.lerp(-24.4, -28.0, jibEase),
+        ];
+    this.updateFrigateJib(
+      this.duyfSpritSail, innerJibHoist,
+      isVic ? [0, 14.20, -37.0] : [0, 10.75, -28.4],
+      isVic ? [0, 26.8, -19.2] : [0, 23.2, -14.8],
+      innerClew, jibSide, p
+    );
+    this.updateFrigateJib(
+      this.hermOuterJib, outerJibHoist,
+      isVic ? [0, 18.30, -44.2] : [0, 14.85, -37.8],
+      isVic ? [0, 38.2, -20.0] : [0, 33.4, -14.8],
+      outerClew, jibSide, p
+    );
 
-    // 4b. Spritsail ("Civadière") slung under the steeply angled bowsprit (authentic 1779 French frigate rig!)
+    // 4b. Spritsail ("Civadière") slung under the steeply angled bowsprit
     const spritYaw = yardYaw * 0.80;
     if (this.hermSpritYardPivot) {
       this.hermSpritYardPivot.rotation.order = 'YXZ';
       this.hermSpritYardPivot.rotation.y = spritYaw;
       this.hermSpritYardPivot.rotation.z = 0;
     }
-    const civPts = this.updateSquareSailPanel(this.hermSpritsail, civadiereHoist, -29.31, 9.74, 4.45, 12.6, 10.6, spritYaw, p, 0.72, 1.24);
+    const civPts = this.updateSquareSailPanel(
+      this.hermSpritsail, civadiereHoist,
+      isVic ? -34.40 : -29.31, isVic ? 12.20 : 9.74, isVic ? 6.20 : 4.45,
+      isVic ? 16.8 : 12.6, isVic ? 14.2 : 10.6, spritYaw, p, isVic ? 0.95 : 0.72, 1.24
+    );
 
-    // Lower Main Staysail & Main Topmast Staysail sized cleanly in the open bay between Fore & Main (zero clipping into Main Course!)
-    const mainStayClew: [number, number, number] = [
-      jibSide * THREE.MathUtils.lerp(1.4, 4.6, jibEase),
-      THREE.MathUtils.lerp(7.2, 8.2, jibEase),
-      THREE.MathUtils.lerp(-4.6, -6.4, jibEase),
-    ];
-    const topStayClew: [number, number, number] = [
-      jibSide * THREE.MathUtils.lerp(1.5, 4.8, jibEase),
-      THREE.MathUtils.lerp(19.2, 20.4, jibEase),
-      THREE.MathUtils.lerp(-5.2, -7.0, jibEase),
-    ];
-    this.updateFrigateJib(this.hermMainStaysail, mainStayHoist, [0, 6.2, -13.0], [0, 17.4, -3.2], mainStayClew, jibSide, p);
-    this.updateFrigateJib(this.hermTopStaysail, topStayHoist, [0, 21.8, -13.2], [0, 33.6, -2.8], topStayClew, jibSide, p);
+    // Lower Main Staysail & Main Topmast Staysail sized cleanly in the open bay between Fore & Main
+    const mainStayClew: [number, number, number] = isVic
+      ? [
+          jibSide * THREE.MathUtils.lerp(1.8, 6.4, jibEase),
+          THREE.MathUtils.lerp(11.6, 13.0, jibEase),
+          THREE.MathUtils.lerp(-5.5, -8.2, jibEase),
+        ]
+      : [
+          jibSide * THREE.MathUtils.lerp(1.4, 4.6, jibEase),
+          THREE.MathUtils.lerp(7.2, 8.2, jibEase),
+          THREE.MathUtils.lerp(-4.6, -6.4, jibEase),
+        ];
+    const topStayClew: [number, number, number] = isVic
+      ? [
+          jibSide * THREE.MathUtils.lerp(2.0, 6.8, jibEase),
+          THREE.MathUtils.lerp(27.5, 29.0, jibEase),
+          THREE.MathUtils.lerp(-6.2, -8.8, jibEase),
+        ]
+      : [
+          jibSide * THREE.MathUtils.lerp(1.5, 4.8, jibEase),
+          THREE.MathUtils.lerp(19.2, 20.4, jibEase),
+          THREE.MathUtils.lerp(-5.2, -7.0, jibEase),
+        ];
+    this.updateFrigateJib(
+      this.hermMainStaysail, mainStayHoist,
+      isVic ? [0, 10.6, -15.5] : [0, 6.2, -13.0],
+      isVic ? [0, 24.8, -3.5] : [0, 17.4, -3.2],
+      mainStayClew, jibSide, p
+    );
+    this.updateFrigateJib(
+      this.hermTopStaysail, topStayHoist,
+      isVic ? [0, 26.8, -15.6] : [0, 21.8, -13.2],
+      isVic ? [0, 44.5, -3.5] : [0, 33.6, -2.8],
+      topStayClew, jibSide, p
+    );
 
-    // 5. Real 3D Hemp Sheets, Tacks, Jib Sheets & Yard Braces (clearly visible thick 3D cylinders!)
+    // 5. Real 3D Hemp Sheets, Tacks, Jib Sheets & Yard Braces
     if (this.duyfRigLines) this.duyfRigLines.visible = false;
     let rIdx = 0;
     const setRope = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, thickness = 1.15) => {
       if (rIdx >= this.tallShipRopes.length) return;
       const rm = this.tallShipRopes[rIdx++];
       this.placeRope(rm, new THREE.Vector3(ax, ay, az), new THREE.Vector3(bx, by, bz));
-      rm.scale.x = thickness;
-      rm.scale.z = thickness;
+      rm.scale.x = thickness * (isVic ? 1.30 : 1.0);
+      rm.scale.z = thickness * (isVic ? 1.30 : 1.0);
     };
-    // Lower yard braces anchored cleanly inside the waist & quarterdeck bulwark pinrails
-    setRope(fc.headL[0], fc.headL[1], fc.headL[2], -4.35, 4.18, 0.8, 1.15);
-    setRope(fc.headR[0], fc.headR[1], fc.headR[2], 4.35, 4.18, 0.8, 1.15);
-    setRope(mc.headL[0], mc.headL[1], mc.headL[2], -3.52, 5.05, 14.2, 1.25);
-    setRope(mc.headR[0], mc.headR[1], mc.headR[2], 3.52, 5.05, 14.2, 1.25);
+    const rScaleX = isVic ? 1.38 : 1.0;
+    const rDeckY = isVic ? 8.85 : 4.18;
+    const rQdY = isVic ? 9.80 : 5.05;
+    setRope(fc.headL[0], fc.headL[1], fc.headL[2], -4.35 * rScaleX, rDeckY, isVic ? 1.2 : 0.8, 1.15);
+    setRope(fc.headR[0], fc.headR[1], fc.headR[2], 4.35 * rScaleX, rDeckY, isVic ? 1.2 : 0.8, 1.15);
+    setRope(mc.headL[0], mc.headL[1], mc.headL[2], -3.52 * rScaleX, rQdY, isVic ? 17.5 : 14.2, 1.25);
+    setRope(mc.headR[0], mc.headR[1], mc.headR[2], 3.52 * rScaleX, rQdY, isVic ? 17.5 : 14.2, 1.25);
     if (fcHoist > 0.05) {
-      setRope(fc.clewL[0], fc.clewL[1], fc.clewL[2], -4.58, 4.18, -5.5, 1.30);
-      setRope(fc.clewR[0], fc.clewR[1], fc.clewR[2], 4.58, 4.18, -5.5, 1.30);
-      setRope(fc.clewL[0], fc.clewL[1], fc.clewL[2], -2.00, 4.95, -19.5, 1.15);
-      setRope(fc.clewR[0], fc.clewR[1], fc.clewR[2], 2.00, 4.95, -19.5, 1.15);
+      setRope(fc.clewL[0], fc.clewL[1], fc.clewL[2], -4.58 * rScaleX, rDeckY, isVic ? -6.5 : -5.5, 1.30);
+      setRope(fc.clewR[0], fc.clewR[1], fc.clewR[2], 4.58 * rScaleX, rDeckY, isVic ? -6.5 : -5.5, 1.30);
+      setRope(fc.clewL[0], fc.clewL[1], fc.clewL[2], -2.00 * rScaleX, isVic ? 9.3 : 4.95, isVic ? -24.5 : -19.5, 1.15);
+      setRope(fc.clewR[0], fc.clewR[1], fc.clewR[2], 2.00 * rScaleX, isVic ? 9.3 : 4.95, isVic ? -24.5 : -19.5, 1.15);
     }
     if (mcHoist > 0.05) {
-      setRope(mc.clewL[0], mc.clewL[1], mc.clewL[2], -3.74, 4.85, 11.5, 1.35);
-      setRope(mc.clewR[0], mc.clewR[1], mc.clewR[2], 3.74, 4.85, 11.5, 1.35);
-      setRope(mc.clewL[0], mc.clewL[1], mc.clewL[2], -4.32, 4.32, -9.8, 1.20);
-      setRope(mc.clewR[0], mc.clewR[1], mc.clewR[2], 4.32, 4.32, -9.8, 1.20);
+      setRope(mc.clewL[0], mc.clewL[1], mc.clewL[2], -3.74 * rScaleX, rQdY, isVic ? 14.2 : 11.5, 1.35);
+      setRope(mc.clewR[0], mc.clewR[1], mc.clewR[2], 3.74 * rScaleX, rQdY, isVic ? 14.2 : 11.5, 1.35);
+      setRope(mc.clewL[0], mc.clewL[1], mc.clewL[2], -4.32 * rScaleX, rDeckY, isVic ? -12.0 : -9.8, 1.20);
+      setRope(mc.clewR[0], mc.clewR[1], mc.clewR[2], 4.32 * rScaleX, rDeckY, isVic ? -12.0 : -9.8, 1.20);
     }
     if (innerJibHoist > 0.05) {
-      setRope(innerClew[0], innerClew[1], innerClew[2], jibSide * 3.36, 4.68, -15.5, 1.15);
+      setRope(innerClew[0], innerClew[1], innerClew[2], jibSide * 3.36 * rScaleX, isVic ? 9.1 : 4.68, isVic ? -19.5 : -15.5, 1.15);
     }
     if (spankerHoist > 0.05) {
-      setRope(spankerClew[0], spankerClew[1], spankerClew[2], 0, 5.95, 22.0, 1.25);
+      setRope(spankerClew[0], spankerClew[1], spankerClew[2], 0, isVic ? 11.6 : 5.95, isVic ? 28.6 : 22.0, 1.25);
     }
     if (ftHoist > 0.05) {
       setRope(ft.clewL[0], ft.clewL[1], ft.clewL[2], fc.headL[0], fc.headL[1], fc.headL[2], 1.10);
@@ -3085,7 +3239,7 @@ export class TallyHoBoat {
       setRope(mt.clewR[0], mt.clewR[1], mt.clewR[2], mc.headR[0], mc.headR[1], mc.headR[2], 1.15);
     }
     if (outerJibHoist > 0.05) {
-      setRope(outerClew[0], outerClew[1], outerClew[2], jibSide * 3.00, 4.78, -16.8, 1.15);
+      setRope(outerClew[0], outerClew[1], outerClew[2], jibSide * 3.00 * rScaleX, isVic ? 9.2 : 4.78, isVic ? -21.2 : -16.8, 1.15);
     }
     if (ftgHoist > 0.05) {
       setRope(ftg.clewL[0], ftg.clewL[1], ftg.clewL[2], ft.headL[0], ft.headL[1], ft.headL[2], 0.95);
@@ -3100,8 +3254,8 @@ export class TallyHoBoat {
       setRope(mztg.clewR[0], mztg.clewR[1], mztg.clewR[2], mzt.headR[0], mzt.headR[1], mzt.headR[2], 0.90);
     }
     if (civadiereHoist > 0.05) {
-      setRope(civPts.clewL[0], civPts.clewL[1], civPts.clewL[2], -2.65, 5.10, -20.5, 0.95);
-      setRope(civPts.clewR[0], civPts.clewR[1], civPts.clewR[2], 2.65, 5.10, -20.5, 0.95);
+      setRope(civPts.clewL[0], civPts.clewL[1], civPts.clewL[2], -2.65 * rScaleX, isVic ? 9.3 : 5.10, isVic ? -25.8 : -20.5, 0.95);
+      setRope(civPts.clewR[0], civPts.clewR[1], civPts.clewR[2], 2.65 * rScaleX, isVic ? 9.3 : 5.10, isVic ? -25.8 : -20.5, 0.95);
     }
     for (let i = rIdx; i < this.tallShipRopes.length; i++) this.tallShipRopes[i].visible = false;
 
@@ -3212,17 +3366,18 @@ export class TallyHoBoat {
     const effHoist = Math.max(0.0, Math.min(1.0, hoist));
     const furlBlend = 1.0 - THREE.MathUtils.smoothstep(effHoist, 0.0, 0.14);
 
-    // Pivots at mizzenmast z=+15.09 with authentic gaff twist ("déversement") opening the peak to leeward!
-    const pivZ = 15.09;
+    const isVic = this.boatId === 'victory';
+    // Pivots at mizzenmast with authentic gaff twist ("déversement") opening the peak to leeward!
+    const pivZ = isVic ? 18.85 : 15.09;
     const bellySign = p.boomAngle >= 0 ? 1 : -1;
     const ease = THREE.MathUtils.clamp(p.mainTrim, 0, 1);
-    const spankerTwist = bellySign * (0.14 + 0.56 * ease) * (0.65 + 0.45 * p.windPressure) * effHoist;
-    const gaffYaw = THREE.MathUtils.clamp(spankerYaw + spankerTwist, -1.35, 1.35);
+    const spankerTwist = bellySign * (0.14 + 0.44 * ease) * (0.65 + 0.45 * p.windPressure) * effHoist;
+    const gaffYaw = THREE.MathUtils.clamp(spankerYaw + spankerTwist, -0.94, 0.94);
 
     // Slide the gaff spar down the mizzenmast & flatten its peak pitch onto the boom as hoist drops (just like Tally Ho!)
     if (this.hermSpankerGaffPivot) {
       this.hermSpankerGaffPivot.rotation.order = 'YXZ';
-      this.hermSpankerGaffPivot.position.y = THREE.MathUtils.lerp(8.47, 17.14, effHoist);
+      this.hermSpankerGaffPivot.position.y = THREE.MathUtils.lerp(isVic ? 12.65 : 8.47, isVic ? 21.20 : 17.14, effHoist);
       this.hermSpankerGaffPivot.rotation.y = gaffYaw;
       this.hermSpankerGaffPivot.rotation.x = THREE.MathUtils.lerp(0.43, 0.0, effHoist);
     }
@@ -3232,12 +3387,12 @@ export class TallyHoBoat {
     const sinG = Math.sin(gaffYaw);
     const cosG = Math.cos(gaffYaw);
 
-    const boomLen = 11.4;
-    const gaffLen = 8.9;
-    const tackX = 0, tackY = 7.70, tackZ = pivZ;
-    const throatX = 0, throatY = THREE.MathUtils.lerp(8.42, 17.14, effHoist), throatZ = pivZ;
-    const clewX = boomLen * sinB, clewY = 8.26, clewZ = pivZ + boomLen * cosB;
-    const peakX = gaffLen * sinG, peakY = THREE.MathUtils.lerp(8.98, 21.86, effHoist), peakZ = pivZ + gaffLen * cosG;
+    const boomLen = isVic ? 15.2 : 11.4;
+    const gaffLen = isVic ? 11.6 : 8.9;
+    const tackX = 0, tackY = isVic ? 11.80 : 7.70, tackZ = pivZ;
+    const throatX = 0, throatY = THREE.MathUtils.lerp(isVic ? 12.60 : 8.42, isVic ? 21.20 : 17.14, effHoist), throatZ = pivZ;
+    const clewX = boomLen * sinB, clewY = isVic ? 12.50 : 8.26, clewZ = pivZ + boomLen * cosB;
+    const peakX = gaffLen * sinG, peakY = THREE.MathUtils.lerp(isVic ? 13.25 : 8.98, isVic ? 27.40 : 21.86, effHoist), peakZ = pivZ + gaffLen * cosG;
     // Authentic ~10-12% gaff-sail airfoil draft (never an over-inflated balloon!)
     const camber = (0.52 + 0.42 * p.windPressure) * THREE.MathUtils.lerp(0.78, 1.22, ease) * effHoist;
 
@@ -4309,8 +4464,11 @@ export class TallyHoBoat {
       geom.computeVertexNormals();
     };
 
-    const mainBase = isFrigate
-      ? ([0, 51.35, 3.70] as const)
+    const isVic = this.boatId === 'victory';
+    const mainBase = isVic
+      ? ([0, 62.55, 4.06] as const)
+      : isFrigate
+        ? ([0, 51.35, 3.70] as const)
       : isDutchJacht
         ? ([0, 21.35, 0.22] as const)
         : isTopsailSchooner
@@ -4323,13 +4481,15 @@ export class TallyHoBoat {
     updatePennant(
       this.burgee,
       mainBase,
-      isFrigate ? 6.50 : isDutchJacht ? 3.10 : isFife ? 1.85 : 1.50,
-      isFrigate ? 0.62 : isDutchJacht ? 0.36 : isFife ? 0.28 : 0.24
+      isVic ? 8.40 : isFrigate ? 6.50 : isDutchJacht ? 3.10 : isFife ? 1.85 : 1.50,
+      isVic ? 0.80 : isFrigate ? 0.62 : isDutchJacht ? 0.36 : isFife ? 0.28 : 0.24
     );
     if (isSchooner || isTopsailSchooner || isDutchJacht || isFrigate) {
       this.foreBurgee.mesh.visible = true;
-      const foreBase = isFrigate
-        ? ([0, 44.85, -14.36] as const)
+      const foreBase = isVic
+        ? ([0, 55.05, -16.44] as const)
+        : isFrigate
+          ? ([0, 44.85, -14.36] as const)
         : isDutchJacht
           ? ([0, 18.02, -4.76] as const)
           : isTopsailSchooner
@@ -4338,8 +4498,8 @@ export class TallyHoBoat {
       updatePennant(
         this.foreBurgee,
         foreBase,
-        isFrigate ? 2.85 : isDutchJacht ? 1.45 : isTopsailSchooner ? 1.35 : 1.15,
-        isFrigate ? 0.48 : isDutchJacht ? 0.30 : 0.22
+        isVic ? 3.80 : isFrigate ? 2.85 : isDutchJacht ? 1.45 : isTopsailSchooner ? 1.35 : 1.15,
+        isVic ? 0.62 : isFrigate ? 0.48 : isDutchJacht ? 0.30 : 0.22
       );
     } else {
       this.foreBurgee.mesh.visible = false;
@@ -4355,13 +4515,18 @@ export class TallyHoBoat {
     const { geom, uSegs, vSegs } = this.redEnsign;
     const pos = geom.attributes.position as THREE.BufferAttribute;
 
-    const top = isFrigate
-      ? ([0.62, 11.30, 26.33] as const)
+    const isVic = this.boatId === 'victory';
+    const top = isVic
+      ? ([0.75, 18.00, 37.05] as const)
+      : isFrigate
+        ? ([0.62, 11.30, 26.33] as const)
       : isDutchJacht
         ? ([0.32, 7.65, 10.65] as const)
         : JOHANNA_RIG.ensignStaffTop;
-    const bot = isFrigate
-      ? ([0.55, 8.85, 24.10] as const)
+    const bot = isVic
+      ? ([0.68, 14.40, 33.65] as const)
+      : isFrigate
+        ? ([0.55, 8.85, 24.10] as const)
       : isDutchJacht
         ? ([0.27, 6.25, 9.65] as const)
         : JOHANNA_RIG.ensignStaffBot;
@@ -4369,7 +4534,7 @@ export class TallyHoBoat {
     const tailDirZ = Math.cos(p.awaRad);
     const perpX = Math.cos(p.awaRad);
     const perpZ = Math.sin(p.awaRad);
-    const flyLen = isFrigate ? 4.25 : isDutchJacht ? 2.35 : 1.82;
+    const flyLen = isVic ? 6.20 : isFrigate ? 4.25 : isDutchJacht ? 2.35 : 1.82;
     const droop = Math.max(0.05, 0.28 * (1 - Math.min(1, p.windPressure * 0.95)));
 
     for (let iv = 0; iv <= vSegs; iv++) {
@@ -4436,25 +4601,30 @@ export class TallyHoBoat {
   private approxBowHalfBeam(z: number): number {
     // Matches hull_half_beam taper from stem aft toward midships for every vessel class (including 1:1 tall ships!)
     const rigT = getBoatSpec(this.boatId).rigType;
+    const isVic = this.boatId === 'victory';
     const stemZ =
-      rigT === 'frigate_3m'
-        ? 21.8
-        : rigT === 'dutch_jacht'
-          ? 8.40
-          : rigT === 'topsail_schooner'
-            ? 8.35
-            : 7.40;
+      isVic
+        ? 28.2
+        : rigT === 'frigate_3m'
+          ? 21.8
+          : rigT === 'dutch_jacht'
+            ? 8.40
+            : rigT === 'topsail_schooner'
+              ? 8.35
+              : 7.40;
     const t = Math.max(0, Math.min(1, (z + stemZ) / (stemZ + 0.40)));
     const maxB =
-      rigT === 'frigate_3m'
-        ? 5.62
-        : rigT === 'dutch_jacht'
-          ? 2.86
-          : rigT === 'fife15mr'
-            ? 1.80
-            : rigT === 'topsail_schooner'
-              ? 2.08
-              : 1.95;
+      isVic
+        ? 7.90
+        : rigT === 'frigate_3m'
+          ? 5.62
+          : rigT === 'dutch_jacht'
+            ? 2.86
+            : rigT === 'fife15mr'
+              ? 1.80
+              : rigT === 'topsail_schooner'
+                ? 2.08
+                : 1.95;
     return maxB * Math.pow(t, 0.72);
   }
 
@@ -4471,8 +4641,9 @@ export class TallyHoBoat {
     const count = this.sprayAges.length;
 
     const rigT = getBoatSpec(this.boatId).rigType;
-    const stemZ = rigT === 'frigate_3m' ? 21.6 : rigT === 'dutch_jacht' ? 8.3 : 7.2;
-    const sprayScale = rigT === 'frigate_3m' ? 2.3 : rigT === 'dutch_jacht' ? 1.25 : 1.0;
+    const isVic = this.boatId === 'victory';
+    const stemZ = isVic ? 28.0 : rigT === 'frigate_3m' ? 21.6 : rigT === 'dutch_jacht' ? 8.3 : 7.2;
+    const sprayScale = isVic ? 2.9 : rigT === 'frigate_3m' ? 2.3 : rigT === 'dutch_jacht' ? 1.25 : 1.0;
 
     if (this.sprayMat) {
       this.sprayMat.size = Math.min(0.95, (0.18 + intensity * 0.13 + impactDrive * 0.09) * Math.sqrt(sprayScale));

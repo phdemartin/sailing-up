@@ -14,10 +14,11 @@ export class CameraController {
   public helmPitchOffset = -0.23;
   public helmFov = 74;
 
-  // Overlook drone spherical orbit around boat
+  // Overlook drone spherical orbit around boat + free pan offset for photo framing
   public droneAzimuth = 0.72; // rad relative to world
   public droneElevation = 0.36; // rad above horizon
   public droneDistance = 36; // meters
+  public readonly dronePanOffset = new THREE.Vector3();
 
   private blend = 0; // 0 = HELM, 1 = OVERLOOK
   private helmSideX = 0.44;
@@ -38,6 +39,12 @@ export class CameraController {
       this.helmEyeZ = 12.65;
       this.helmSideMax = 0.24;
       this.droneDistance = Math.max(this.droneDistance, 64);
+    } else if (boatId === 'victory') {
+      // Stand directly behind HMS Victory's 1:1 Royal Navy double wheel & brass binnacle on the quarterdeck!
+      this.helmEyeY = 10.72;
+      this.helmEyeZ = 15.10;
+      this.helmSideMax = 0.28;
+      this.droneDistance = Math.max(this.droneDistance, 88);
     } else {
       this.helmEyeY = RIG.helmEyePos[1];
       this.helmEyeZ = RIG.helmEyePos[2];
@@ -54,11 +61,34 @@ export class CameraController {
 
   public toggleMode(): CameraMode {
     this.mode = this.mode === 'HELM' ? 'OVERLOOK' : 'HELM';
+    if (this.mode === 'HELM') this.resetDronePan();
     return this.mode;
   }
 
   public setMode(m: CameraMode) {
     this.mode = m;
+    if (m === 'HELM') this.resetDronePan();
+  }
+
+  public resetDronePan() {
+    this.dronePanOffset.set(0, 0, 0);
+  }
+
+  public panDrone(dx: number, dy: number) {
+    if (this.mode !== 'OVERLOOK') return;
+    // Scale pan speed proportionally to current zoom distance for effortless close-up & wide framing
+    const scale = Math.max(0.025, this.droneDistance * 0.0016);
+    // Camera screen-right vector on XZ plane (perpendicular to drone view direction)
+    const rightX = Math.cos(this.droneAzimuth);
+    const rightZ = -Math.sin(this.droneAzimuth);
+    this.dronePanOffset.x -= rightX * dx * scale;
+    this.dronePanOffset.z -= rightZ * dx * scale;
+    this.dronePanOffset.y += dy * scale;
+    // Generous framing bounds (enough to frame Victory's 62.5m masthead or close-up bow/stern)
+    const maxHoriz = Math.max(120, this.droneDistance * 1.2);
+    this.dronePanOffset.x = THREE.MathUtils.clamp(this.dronePanOffset.x, -maxHoriz, maxHoriz);
+    this.dronePanOffset.z = THREE.MathUtils.clamp(this.dronePanOffset.z, -maxHoriz, maxHoriz);
+    this.dronePanOffset.y = THREE.MathUtils.clamp(this.dronePanOffset.y, -4, Math.max(85, this.droneDistance * 0.85));
   }
 
   public zoom(delta: number) {
@@ -68,7 +98,7 @@ export class CameraController {
     } else {
       const stepBase = this.droneDistance > 160 ? 0.82 : 0.88;
       const factor = Math.pow(stepBase, delta);
-      this.droneDistance = THREE.MathUtils.clamp(this.droneDistance * factor, 13, 3800);
+      this.droneDistance = THREE.MathUtils.clamp(this.droneDistance * factor, 8, 3800);
     }
   }
 
@@ -78,7 +108,8 @@ export class CameraController {
       this.helmPitchOffset = THREE.MathUtils.clamp(this.helmPitchOffset - dy * 0.0035, -0.65, 1.05);
     } else {
       this.droneAzimuth -= dx * 0.0055;
-      this.droneElevation = THREE.MathUtils.clamp(this.droneElevation + dy * 0.0045, 0.05, 1.48);
+      // Allow dramatic low-angle upward shots ("contre-plongée") down to -48 deg while staying safely above waves!
+      this.droneElevation = THREE.MathUtils.clamp(this.droneElevation + dy * 0.0045, -0.84, 1.48);
     }
   }
 
@@ -126,19 +157,21 @@ export class CameraController {
     );
     const helmWorldLook = helmWorldPos.clone().addScaledVector(helmLookDir, 30);
 
-    // 2. Compute Overlook Drone world position & look target
+    // 2. Compute Overlook Drone world position & look target (including user pan offset!)
     const cosE = Math.cos(this.droneElevation);
     const droneOffset = new THREE.Vector3(
       Math.sin(this.droneAzimuth) * cosE * this.droneDistance,
       Math.sin(this.droneElevation) * this.droneDistance + 2.5,
       Math.cos(this.droneAzimuth) * cosE * this.droneDistance
     );
-    const droneWorldPos = new THREE.Vector3(s.x, s.yHeave + 1.5, s.z).add(droneOffset);
+    const droneWorldPos = new THREE.Vector3(s.x, s.yHeave + 1.5, s.z)
+      .add(this.dronePanOffset)
+      .add(droneOffset);
 
-    // Keep drone above water & island terrain
+    // Keep drone safely above waves (as low as 1.35 m for dramatic upward "contre-plongée" shots!) & terrain
     const groundHere = getTerrainHeight(droneWorldPos.x, droneWorldPos.z);
-    droneWorldPos.y = Math.max(droneWorldPos.y, Math.max(2.0, groundHere + 3.5));
-    const droneWorldLook = new THREE.Vector3(s.x, s.yHeave + 3.2, s.z);
+    droneWorldPos.y = Math.max(droneWorldPos.y, Math.max(s.yHeave + 1.35, groundHere + 2.5));
+    const droneWorldLook = new THREE.Vector3(s.x, s.yHeave + 3.2, s.z).add(this.dronePanOffset);
 
     // 3. Rigidly lock camera to boat in HELM steady state (zero exponential follow jitter!)
     const t = this.blend * this.blend * (3 - 2 * this.blend);

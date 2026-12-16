@@ -724,9 +724,10 @@ export class NauticalHud {
                   <div class="boat-class-head">
                     <span class="boat-class-title lbl-boat-class-divers"></span>
                   </div>
-                  <div class="boat-switch-row boat-switch-2col boat-switch-multi">
+                  <div class="boat-switch-row boat-switch-3col boat-switch-multi">
                     <button type="button" class="boat-choice" data-boat="duyfken"></button>
                     <button type="button" class="boat-choice" data-boat="hermione"></button>
+                    <button type="button" class="boat-choice" data-boat="victory"></button>
                   </div>
                 </div>
               </div>
@@ -921,9 +922,10 @@ export class NauticalHud {
               <div class="boat-class-head">
                 <span class="boat-class-title lbl-boat-class-divers"></span>
               </div>
-              <div class="boat-switch-row boat-switch-2col boat-switch-welcome">
+              <div class="boat-switch-row boat-switch-3col boat-switch-welcome">
                 <button type="button" class="boat-choice" data-boat="duyfken"></button>
                 <button type="button" class="boat-choice" data-boat="hermione"></button>
+                <button type="button" class="boat-choice" data-boat="victory"></button>
               </div>
             </div>
           </div>
@@ -1559,7 +1561,7 @@ export class NauticalHud {
     const tabFife = this.welcomeEl.querySelector<HTMLButtonElement>('.wc-class-tab[data-class="fife"]');
     if (tabFife) tabFife.textContent = tr('⚡ Classe Fife · 15m JI (3)', '⚡ Fife 15m JI Class (3)');
     const tabDivers = this.welcomeEl.querySelector<HTMLButtonElement>('.wc-class-tab[data-class="divers"]');
-    if (tabDivers) tabDivers.textContent = tr('⚓ Divers · Tall Ships (2)', '⚓ Misc · Tall Ships (2)');
+    if (tabDivers) tabDivers.textContent = tr('⚓ Divers · Tall Ships (3)', '⚓ Misc · Tall Ships (3)');
 
     const ctrlGrid = this.welcomeEl.querySelector('.wc-ctrl-grid');
     if (ctrlGrid) {
@@ -3126,7 +3128,7 @@ export class NauticalHud {
     if (boatId === 'tuiga' || boatId === 'lady-anne' || boatId === 'pen-duick') {
       return 'fife';
     }
-    if (boatId === 'duyfken' || boatId === 'hermione') {
+    if (boatId === 'duyfken' || boatId === 'hermione' || boatId === 'victory') {
       return 'divers';
     }
     return 'fastnet';
@@ -3288,6 +3290,28 @@ export class NauticalHud {
           <path d="M23 26 L32 26 L33 36 L22 36 Z"/>
           <path d="M27 56 L10 50 L8 77 L27 77 Z"/>
           <path d="M80 28 L108 74 L94 79 Z"/>
+        </svg>`;
+      case 'victory':
+        // 1765 HMS Victory 104-gun First-Rate 3-Decker: towering 3-deck hull with Nelson Chequer bands, 3 full square-rigged masts, spritsail, jibs & spanker
+        return `<svg class="boat-rig-svg" viewBox="0 0 116 104" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 94 L83 94 C89 94 93 88 95 79 L12 77 C10 83 9.5 89 9 94 Z"/>
+          <line x1="12" y1="83" x2="92" y2="84" stroke-dasharray="2.5 2"/>
+          <line x1="11" y1="88" x2="90" y2="89" stroke-dasharray="2.5 2"/>
+          <path d="M92 80 L114 66"/>
+          <line x1="27" y1="78" x2="26" y2="21"/>
+          <line x1="55" y1="79" x2="54" y2="6"/>
+          <line x1="80" y1="79" x2="79" y2="12"/>
+          <path d="M69 47 L90 47 L91 71 L68 71 Z"/>
+          <path d="M71 27 L88 27 L89 44 L70 44 Z"/>
+          <path d="M74 15 L85 15 L86 25 L73 25 Z"/>
+          <path d="M42 44 L66 44 L67 72 L41 72 Z"/>
+          <path d="M45 22 L63 22 L64 41 L44 41 Z"/>
+          <path d="M48 10 L60 10 L61 20 L47 20 Z"/>
+          <path d="M20 35 L33 35 L34 50 L19 50 Z"/>
+          <path d="M22 23 L31 23 L32 33 L21 33 Z"/>
+          <path d="M26 53 L8 47 L6 74 L26 74 Z"/>
+          <path d="M79 25 L110 70 L95 76 Z"/>
+          <path d="M95 73 L107 73 L105 84 L93 84 Z"/>
         </svg>`;
     }
   }
@@ -3553,6 +3577,14 @@ export class NauticalHud {
           'Frégate de 12 (32 canons) construite à l’arsenal de Rochefort en 1779 sur plans d’Henri Chevillard. Célèbre pour avoir conduit le marquis de La Fayette en Amérique en 1780. Modélisée à l’échelle réelle 1:1.',
         historyEn:
           '1779 French 32-gun Concorde-class frigate built in Rochefort to Henri Chevillard’s plans, famous for carrying the Marquis de Lafayette to America in 1780. Modeled at true 1:1 full scale.',
+      },
+      victory: {
+        loa: '69,3 m (56,7 m coque · 1:1)',
+        sailArea: '5 440 m²',
+        historyFr:
+          'Vaisseau de ligne de 1er rang à trois ponts et 104 canons (Chatham, 1765, plans Sir Thomas Slade). Navire amiral de Lord Nelson à Trafalgar (1805), livrée Nelson Chequer, grand mât de 62,5 m et 3 550 tonnes à l’échelle 1:1.',
+        historyEn:
+          '104-gun First-Rate three-decker ship of the line launched at Chatham in 1765 (Sir Thomas Slade). Lord Nelson’s flagship at Trafalgar (1805), featuring her iconic Nelson Chequer livery, 62.5 m mainmast, and 3,550-tonne displacement at true 1:1 scale.',
       },
     };
     const meta = metaByBoat[boatId];

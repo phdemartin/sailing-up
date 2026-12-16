@@ -8,7 +8,8 @@ export type BoatId =
   | 'lady-anne'
   | 'pen-duick'
   | 'duyfken'
-  | 'hermione';
+  | 'hermione'
+  | 'victory';
 
 export type BoatClassId = 'fastnet' | 'schooners' | 'fife15mr' | 'divers';
 
@@ -341,7 +342,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     rigLabelFr: 'Frégate de 12 (Rochefort) · 3 mâts carré (1:1)',
     rigLabelEn: '1779 French 32-Gun Frigate · Full-Rigged Ship (1:1)',
     designer: 'Henri Chevillard (Rochefort, 1779)',
-    taglineFr: 'Frégate de La Fayette (44,2 m · 1:1) · 3 mâts carrés, 11 voiles & 26 canons de 12',
+    taglineFr: 'Frégate de La Fayette (44,2 m · 1:1) · 3 mâts carrés, 14 voiles & 26 canons de 12',
     taglineEn: 'Lafayette’s 1779 frigate (44.2 m · 1:1) · Full 3-masted square-rigger & 26 guns',
     modelUrl: './models/hermione.glb?v=6',
     sailTintHex: 0xf2e7cd,
@@ -362,12 +363,43 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       minPointingDeg: 54,
     },
   },
+  victory: {
+    id: 'victory',
+    boatClass: 'divers',
+    name: 'HMS Victory',
+    year: 1765,
+    rigType: 'frigate_3m',
+    helmType: 'wheel',
+    rigLabelFr: 'Vaisseau de ligne 1er rang · 104 canons (1:1)',
+    rigLabelEn: '104-Gun First-Rate Ship of the Line (1:1)',
+    designer: 'Sir Thomas Slade (Chatham, 1765)',
+    taglineFr: 'Navire amiral de Nelson (69,3 m · 3 550 t) · 3 ponts Nelson Chequer & 14 voiles',
+    taglineEn: 'Nelson’s 1805 Trafalgar flagship (69.3 m · 3,550 t) · 3 gun decks & 14 sails',
+    modelUrl: './models/victory.glb?v=9',
+    sailTintHex: 0xf4ebd6,
+    hullAccentHex: '#d69b38',
+    polars: {
+      upwind: 0.74,
+      reach: 1.12,
+      downwind: 1.30,
+      stability: 1.65,
+      sailAreaMult: 1.48,
+      hullSpeedMult: 1.18,
+      agility: 0.19,
+      massKg: 3550000,
+      lengthM: 56.7,
+      beamM: 15.8,
+      yawInertia: 7.40,
+      helmRate: 0.72,
+      minPointingDeg: 58,
+    },
+  },
 };
 
 export const FASTNET_BOAT_IDS: BoatId[] = ['tally-ho', 'jolie-brise'];
 export const SCHOONER_BOAT_IDS: BoatId[] = ['la-goleta', 'johanna-lucretia', 'la-belle-poule'];
 export const FIFE_BOAT_IDS: BoatId[] = ['tuiga', 'lady-anne', 'pen-duick'];
-export const DIVERS_BOAT_IDS: BoatId[] = ['duyfken', 'hermione'];
+export const DIVERS_BOAT_IDS: BoatId[] = ['duyfken', 'hermione', 'victory'];
 export const BOAT_IDS: BoatId[] = [...FASTNET_BOAT_IDS, ...SCHOONER_BOAT_IDS, ...FIFE_BOAT_IDS, ...DIVERS_BOAT_IDS];
 
 export function isBoatId(val: unknown): val is BoatId {
@@ -381,7 +413,8 @@ export function isBoatId(val: unknown): val is BoatId {
     val === 'lady-anne' ||
     val === 'pen-duick' ||
     val === 'duyfken' ||
-    val === 'hermione'
+    val === 'hermione' ||
+    val === 'victory'
   );
 }
 
