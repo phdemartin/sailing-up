@@ -789,15 +789,21 @@ export class SailingPhysics {
     // 4. Heavy tiller / wheel steering (or heading-hold autopilot)
     const boatSpec = getBoatSpec(this.boatId);
     const boatPolars = boatSpec.polars;
-    const isFifeRig = boatSpec.rigType === 'fife15mr';
+    const mass = boatPolars.massKg;
+    // Physically scaled hull/sail force ratio (wetted surface & sail area scale ~ mass^0.72; 1.0 for Tally Ho 30t)
+    const forceScale = Math.pow(mass / 30000, 0.72);
+    const yawInertia = boatPolars.yawInertia;
+    const lengthScale = boatPolars.lengthM / 14.5;
+    const motionPeriodScale = 1.0 / Math.sqrt(Math.max(0.75, yawInertia));
 
     if (s.autopilotOn && s.anchorState !== 'MOORED' && s.anchorState !== 'ANCHORED') {
       const err = wrapAngle(s.autopilotHeadingRad - s.heading);
       const flowSign = s.speedForwardMs + s.motorThrottle * 2.2 >= -0.15 ? 1 : -1;
+      const apDamp = 1.55 * Math.sqrt(Math.max(0.8, yawInertia));
       this.autopilotIntegral = Math.max(-0.20, Math.min(0.20, this.autopilotIntegral + err * hDt * 0.28));
       s.tillerTarget = Math.max(
         -0.56,
-        Math.min(0.56, (err * 1.15 + this.autopilotIntegral - s.yawRate * 1.55) * flowSign)
+        Math.min(0.56, (err * 1.15 + this.autopilotIntegral - s.yawRate * apDamp) * flowSign)
       );
     } else if (input.centerTiller) {
       s.tillerTarget = 0;
@@ -810,7 +816,7 @@ export class SailingPhysics {
         s.tillerTarget = Math.max(-0.56, Math.min(0.56, s.tillerTarget + input.steerKeyDir * 0.62 * hDt * sign));
       }
     }
-    s.tillerAngle += (s.tillerTarget - s.tillerAngle) * Math.min(1, hDt * 5.2);
+    s.tillerAngle += (s.tillerTarget - s.tillerAngle) * Math.min(1, hDt * boatPolars.helmRate);
 
     // 5. Sail Hoist (ArrowUp / ArrowDown)
     if (input.hoistDir !== 0) {
@@ -876,6 +882,30 @@ export class SailingPhysics {
       } else {
         s.sailConfigLabel = tr('Toute toile (+ Flèche GV & Voile d’étai)', 'Full Rig (+ Main Topsail & Fisherman)');
       }
+    } else if (boatSpec.rigType === 'frigate_3m') {
+      const fStage1 = Math.min(1, s.sailHoist / 0.34);
+      const fStage2 = Math.max(0, Math.min(1, (s.sailHoist - 0.34) / 0.34));
+      const fStage3 = Math.max(0, Math.min(1, (s.sailHoist - 0.68) / 0.32));
+      // Full-rigged square sails draw strongest from beam reach to dead run
+      const sqReachBoost = 1.0 + 0.22 * smoothstep((72 * Math.PI) / 180, (150 * Math.PI) / 180, absAwa);
+      effectiveCanvas = (fStage1 * 0.44 + fStage2 * 0.36 + fStage3 * 0.20) * sqReachBoost;
+      if (s.sailHoist <= 0.36) {
+        s.sailConfigLabel = tr('Basses voiles + Focs + Brigantine', 'Courses + Jibs + Spanker');
+      } else if (s.sailHoist <= 0.70) {
+        s.sailConfigLabel = tr('Basses voiles + Huniers + Étais', 'Courses + Topsails + Staysails');
+      } else {
+        s.sailConfigLabel = tr('Toute toile (+ Perroquets)', 'All Plain Sail (+ Topgallants)');
+      }
+    } else if (boatSpec.rigType === 'dutch_jacht') {
+      const dStage1 = Math.min(1, s.sailHoist / 0.45);
+      const dStage2 = Math.max(0, Math.min(1, (s.sailHoist - 0.45) / 0.55));
+      const sqReachBoost = 1.0 + 0.20 * smoothstep((75 * Math.PI) / 180, (155 * Math.PI) / 180, absAwa);
+      effectiveCanvas = (dStage1 * 0.56 + dStage2 * 0.44) * sqReachBoost;
+      if (s.sailHoist <= 0.48) {
+        s.sailConfigLabel = tr('Basses voiles + Civadière + Artimon', 'Courses + Spritsail + Lateen');
+      } else {
+        s.sailConfigLabel = tr('Toute toile (+ Huniers carrés)', 'Full Rig (+ Square Topsails)');
+      }
     } else {
       const stage1 = Math.min(1, s.sailHoist / 0.38);
       const stage2 = Math.max(0, Math.min(1, (s.sailHoist - 0.38) / 0.34));
@@ -898,9 +928,9 @@ export class SailingPhysics {
     const alphaDeg = (alphaRad * 180) / Math.PI;
     const { cl: rawCl, cd: rawCd } = computeSailAeroCoeffs(alphaRad);
 
-    const inIrons = isFifeRig
-      ? smoothstep((29 * Math.PI) / 180, (16 * Math.PI) / 180, absAwa)
-      : smoothstep((32 * Math.PI) / 180, (18 * Math.PI) / 180, absAwa);
+    const minPointRad = (boatPolars.minPointingDeg * Math.PI) / 180;
+    const stallInnerRad = (Math.max(12, boatPolars.minPointingDeg - 14) * Math.PI) / 180;
+    const inIrons = smoothstep(minPointRad, stallInnerRad, absAwa);
     // Turbulent dirty air reduces attached laminar lift and induces subtle sail luffing/shudder
     const dirtyAirLiftMult = 1.0 - s.windShadowTurbulence * 0.16;
     const cl = rawCl * (1.0 - inIrons * 0.88) * dirtyAirLiftMult;
@@ -930,7 +960,7 @@ export class SailingPhysics {
     const polarMult = wUp * boatPolars.upwind + wReach * boatPolars.reach + wDown * boatPolars.downwind;
 
     const qWind = 0.5 * 1.225 * awsMs * awsMs;
-    const sailAreaScale = 134.0 * boatPolars.sailAreaMult * effectiveCanvas * polarMult;
+    const sailAreaScale = 134.0 * boatPolars.sailAreaMult * forceScale * effectiveCanvas * polarMult;
     // As the yacht heels steeply (rail buried / knockdown), vertical sail drive collapses while
     // high upper sails keep catching enough wind to pin the mast near horizontal until eased or reefed!
     const absHeelNow = Math.abs(s.heel);
@@ -974,9 +1004,9 @@ export class SailingPhysics {
       const spiFill = smoothstep(55, 82, absAwaDeg) * poleAlign * (1.0 - s.windShadowTurbulence * 0.15);
       const spiDriveCoeff = 0.74 + 0.54 * sinAwa - 0.30 * cosAwa;
       spiFwdForce =
-        qWind * 142.0 * boatPolars.sailAreaMult * s.spinnakerHoist * spiFill * spiDriveCoeff * heelDriveProj;
+        qWind * 142.0 * boatPolars.sailAreaMult * forceScale * s.spinnakerHoist * spiFill * spiDriveCoeff * heelDriveProj;
       spiLatForce =
-        qWind * 76.0 * boatPolars.sailAreaMult * s.spinnakerHoist * spiFill * sinAwa * heelLatProj * lateralDir;
+        qWind * 76.0 * boatPolars.sailAreaMult * forceScale * s.spinnakerHoist * spiFill * sinAwa * heelLatProj * lateralDir;
 
       if (s.spinnakerTarget > 0.5 && absAwaDeg < 54 && this.spiWarningCooldown <= 0) {
         this.spiWarningCooldown = 8.0;
@@ -1000,30 +1030,34 @@ export class SailingPhysics {
     const rightZ = Math.sin(s.heading);
     const windInFwd = windVelX * fwdX + windVelZ * fwdZ;
     const windInLat = windVelX * rightX + windVelZ * rightZ;
-    // Realistic streamlined cutter frontal windage (lets 30t momentum carry cleanly through tacks)
-    const bareWindageFwd = 15.5 * windInFwd * Math.abs(windInFwd);
-    const bareWindageLat = 62.0 * windInLat * Math.abs(windInLat);
+    // Realistic streamlined hull windage scaled with vessel surface area
+    const bareWindageFwd = 15.5 * forceScale * windInFwd * Math.abs(windInFwd);
+    const bareWindageLat = 62.0 * forceScale * windInLat * Math.abs(windInLat);
 
     s.windPressure = Math.min(1.5, (awsMs / 10.0) * effectiveCanvas * (1 - s.luffFactor * 0.55));
 
     // 8. Auxiliary Beta Diesel Motor (Forward = +1, Neutral = 0, Reverse = -0.78)
     const targetThrottle = s.motorGear === -1 ? -0.78 * s.motorPower : s.motorGear * s.motorPower;
     s.motorThrottle += (targetThrottle - s.motorThrottle) * Math.min(1, hDt * 2.0);
-    const motorThrust = s.motorThrottle * 14500;
+    const motorThrust = s.motorThrottle * 14500 * forceScale;
 
-    // 9. Wave Sampling (locked to steady regional sea-state wind to match 3D ocean surface)
+    // 9. Wave Sampling (spans real vessel length & beam so large ships glide over short chop!)
     const cfg = getActiveMapConfig();
     const waveScale = cfg.isFreshwater ? 0.56 : 1.0;
     const seaWindSpeedKts = s.baseWindSpeedKts;
     const seaWindDirRad = (s.baseWindDirDeg * Math.PI) / 180;
     const seaDepth = getOceanSampleDepth(s.x, s.z);
+    const halfLen = boatPolars.lengthM * 0.43;
+    const halfBeam = boatPolars.beamM * 0.46;
+    const waveSpan = Math.max(6.0, halfLen * 2.0);
+    const beamSpan = Math.max(2.0, halfBeam * 2.0);
     const wCenter = sampleOcean(s.x, s.z, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
-    const wBow = sampleOcean(s.x + fwdX * 6.2, s.z + fwdZ * 6.2, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
-    const wStern = sampleOcean(s.x - fwdX * 6.2, s.z - fwdZ * 6.2, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
-    const wStbd = sampleOcean(s.x + rightX * 1.8, s.z + rightZ * 1.8, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
-    const wPort = sampleOcean(s.x - rightX * 1.8, s.z - rightZ * 1.8, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
+    const wBow = sampleOcean(s.x + fwdX * halfLen, s.z + fwdZ * halfLen, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
+    const wStern = sampleOcean(s.x - fwdX * halfLen, s.z - fwdZ * halfLen, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
+    const wStbd = sampleOcean(s.x + rightX * halfBeam, s.z + rightZ * halfBeam, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
+    const wPort = sampleOcean(s.x - rightX * halfBeam, s.z - rightZ * halfBeam, time, seaWindSpeedKts, seaWindDirRad, s.shelter, waveScale, seaDepth);
 
-    const waveSlopeFwd = (wBow.height - wStern.height) / 12.4;
+    const waveSlopeFwd = (wBow.height - wStern.height) / waveSpan;
     const travelAngle = seaWindDirRad + Math.PI;
     const waveTravelX = Math.sin(travelAngle);
     const waveTravelZ = -Math.cos(travelAngle);
@@ -1040,21 +1074,21 @@ export class SailingPhysics {
       s.waveImpact = 0;
       const targetHeave = (wCenter.height * 0.45) - 0.06;
       s.yHeave += (targetHeave - s.yHeave) * Math.min(1, hDt * 4.0);
-      s.pitch += (Math.atan2(wBow.height - wStern.height, 12.4) * 0.45 - s.pitch) * Math.min(1, hDt * 4.0);
-      s.heel += (Math.atan2(wPort.height - wStbd.height, 3.6) * 0.35 - s.heel) * Math.min(1, hDt * 4.0);
+      s.pitch += (Math.atan2(wBow.height - wStern.height, waveSpan) * 0.45 - s.pitch) * Math.min(1, hDt * 4.0 * motionPeriodScale);
+      s.heel += (Math.atan2(wPort.height - wStbd.height, beamSpan) * 0.35 - s.heel) * Math.min(1, hDt * 4.0 * motionPeriodScale);
       return;
     }
 
     // 11. Hydrodynamics
     const vFwd = s.vx * fwdX + s.vz * fwdZ;
     const vLat = s.vx * rightX + s.vz * rightZ;
-    const mass = boatPolars.massKg;
 
     const hsRaw = Math.max(0, Math.min(1, (seaWindSpeedKts - 15) / 21));
     const heavySea = hsRaw * hsRaw * (3 - 2 * hsRaw) * s.shelter;
 
-    const surfBoost = waveSlopeFwd < 0 && headOnFactor < 0 ? 1.35 + 0.85 * heavySea : 1.0;
-    const waveGravityForce = -mass * 9.81 * Math.max(-0.36, Math.min(0.36, waveSlopeFwd)) * 0.58 * surfBoost;
+    // Large hulls bridge short wave troughs and don't surf wildly on 12m chop
+    const surfBoost = waveSlopeFwd < 0 && headOnFactor < 0 ? 1.0 + (0.35 + 0.85 * heavySea) / Math.sqrt(Math.max(1, lengthScale)) : 1.0;
+    const waveGravityForce = -(mass / Math.sqrt(Math.max(1, lengthScale))) * 9.81 * Math.max(-0.36, Math.min(0.36, waveSlopeFwd)) * 0.58 * surfBoost;
 
     const bowPlunge = Math.max(0, wBow.height - wCenter.height);
     let slamDragForce = 0;
@@ -1063,21 +1097,20 @@ export class SailingPhysics {
       const seaEnergy = Math.min(2.1, (seaWindSpeedKts / 16.0) * s.shelter);
       const dirWeight = 0.55 + 0.45 * Math.max(0, headOnFactor);
       const slamStrength = Math.min(1.85, bowPlunge * 4.2 * dirWeight * seaEnergy);
-      // Deep 30t forefoot slices through head chop without stopping dead mid-tack
-      slamDragForce = slamStrength * 4200 * smoothstep(0.9, 2.6, vFwd) * Math.min(1.4, vFwd / 2.5);
+      slamDragForce = slamStrength * 4200 * forceScale * smoothstep(0.9, 2.6, vFwd) * Math.min(1.4, vFwd / 2.5);
       instantImpact = Math.min(1.0, slamStrength * (vFwd / 3.2));
     }
     s.waveImpact += (instantImpact - s.waveImpact) * Math.min(1, hDt * 7.5);
 
     // Submerged leeward rail & deck drag past ~30° heel brakes forward speed sharply (reefing/easing is faster!)
     const railBuried = heelOver30;
-    const knockdownDrag = railBuried * (2400 * vFwd + 2600 * vFwd * Math.abs(vFwd));
+    const knockdownDrag = railBuried * (2400 * vFwd + 2600 * vFwd * Math.abs(vFwd)) * forceScale;
 
-    const waveDrag = 10 * Math.pow(Math.max(0, vFwd) / boatPolars.hullSpeedMult, 4);
-    const hullDrag = (300 * vFwd * Math.abs(vFwd) + 320 * vFwd) / Math.max(1.0, boatPolars.hullSpeedMult * 0.92) + waveDrag + knockdownDrag;
+    const waveDrag = 10 * Math.pow(Math.max(0, vFwd) / boatPolars.hullSpeedMult, 4) * forceScale;
+    const hullDrag = ((300 * vFwd * Math.abs(vFwd) + 320 * vFwd) / Math.max(1.0, boatPolars.hullSpeedMult * 0.92)) * forceScale + waveDrag + knockdownDrag;
     // Deep long-keel lateral grip is crisp when upright (~3°–5° leeway), then loses bite past ~30° heel -> leeward drift!
     const keelGrip = 1.0 - smoothstep(28.0, 65.0, absHeelDeg) * 0.72;
-    const keelDrag = (26000 * vLat + 48000 * vLat * Math.abs(vLat)) * keelGrip + 16500 * vLat * Math.abs(vLat);
+    const keelDrag = ((26000 * vLat + 48000 * vLat * Math.abs(vLat)) * keelGrip + 16500 * vLat * Math.abs(vLat)) * forceScale;
 
     // Sail lateral force pushes the hull LEEWARD (same downwind sign as bareWindageLat: -totalLatSailForce)
     const leewaySailForce = -totalLatSailForce;
@@ -1108,14 +1141,14 @@ export class SailingPhysics {
       const maxScope = s.anchorChainLen * 0.72;
       if (dist > maxScope && dist > 0.1) {
         const stretch = dist - maxScope;
-        const pull = Math.min(52000, stretch * 12000);
+        const pull = Math.min(52000, stretch * 12000) * forceScale;
         const pullX = (dx / dist) * pull;
         const pullZ = (dz / dist) * pull;
         aFwd += (pullX * fwdX + pullZ * fwdZ) / mass;
         aLat += (pullX * rightX + pullZ * rightZ) / mass;
         // Bow rode lever arm swings bow straight toward anchor!
         const bowLatPull = pullX * rightX + pullZ * rightZ;
-        s.yawRate += ((bowLatPull * 7.2) / 280000) * hDt;
+        s.yawRate += ((bowLatPull * 7.2) / (280000 * forceScale * yawInertia)) * hDt;
       }
 
       // Windage pushing on hull/rigging aft of the bow hawsepipe naturally weathervanes boat head-to-wind!
@@ -1132,28 +1165,33 @@ export class SailingPhysics {
     s.vz = newVFwd * fwdZ + newVLat * rightZ;
     s.speedKts = Math.hypot(s.vx, s.vz) / 0.514444;
 
-    // 13. Heavy 30-ton Rudder Torque, Rotational Tacking Momentum & True Reversed-Rudder Sternway Steering
-    // Preserves sternway rudder reversal when deliberately reversing under motor or backing astern fast,
-    // while giving crisp barn-door rudder pivot + backed-headsail ("foc à contre") carry-through during tacks!
+    // 13. Vessel-Scaled Rudder Torque, Rotational Yaw Inertia & True Reversed-Rudder Sternway Steering
+    // Larger vessels (schooners, Duyfken, 1160t L'Hermione) require genuine steerageway for rudder bite,
+    // turn deliberately with wider turning circles, and carry angular momentum after centering the wheel.
     const signedFlow = newVFwd + s.motorThrottle * 2.2;
     const flowMag = Math.abs(signedFlow);
     const reversingHard = s.motorThrottle < -0.08 || signedFlow < -0.45;
+    const minSailFlowFloor = Math.max(0.06, 0.38 / Math.max(1.0, yawInertia));
     const effectiveRudderFlow = reversingHard
       ? signedFlow
-      : Math.max(effectiveCanvas > 0.1 ? 0.38 : 0.0, signedFlow);
+      : Math.max(effectiveCanvas > 0.1 ? minSailFlowFloor : 0.0, signedFlow);
     // Extreme heel lifts/ventilates the rudder (>42°) while broaching weather helm increases
     const rudderEff = 1.0 - smoothstep((42 * Math.PI) / 180, (74 * Math.PI) / 180, absHeelNow) * 0.62;
-    const rudderTorque = s.tillerAngle * effectiveRudderFlow * (0.32 + 0.105 * flowMag) * rudderEff * boatPolars.agility;
-    // Backed staysail/jib ("foc à contre") helps pay the bow cleanly across the eye of the wind during a tack
+    // Saturating rudder hydrodynamic curve: prevents unrealistic v² snap-turning at 10-12+ kts
+    // while keeping crisp low-to-medium speed helm feel (3-6 kts)
+    const absEffFlow = Math.abs(effectiveRudderFlow);
+    const saturatedRudderFlow = Math.sign(effectiveRudderFlow) * (1.85 * Math.tanh(absEffFlow / 3.2));
+    const rudderTorque = s.tillerAngle * saturatedRudderFlow * 0.62 * rudderEff * boatPolars.agility;
+    // Backed staysail/jib ("foc à contre") helps pay the bow across the eye of the wind during a tack
     const tackZone = smoothstep((36 * Math.PI) / 180, (10 * Math.PI) / 180, absAwa);
     const backedHeadsailTorque =
       !reversingHard && effectiveCanvas > 0.1
-        ? s.tillerAngle * tackZone * Math.min(1.0, awsMs / 6.0) * Math.min(1.0, effectiveCanvas * 1.4) * 0.16
+        ? s.tillerAngle * tackZone * Math.min(1.0, awsMs / 6.0) * Math.min(1.0, effectiveCanvas * 1.4) * 0.16 * motionPeriodScale
         : 0;
     const weatherHelm = -s.heel * (0.058 + 0.030 * stallFactor + 0.042 * railBuried) * Math.min(1, flowMag / 3);
-    // Moderate yaw damping lets 30-ton rotational momentum carry cleanly through the eye of the wind
-    const yawDamping = -s.yawRate * (0.82 + 0.24 * flowMag);
-    s.yawRate += (rudderTorque + backedHeadsailTorque + weatherHelm + yawDamping) * hDt;
+    // Hydrodynamic yaw resistance grows with speed & hull length so heavy ships feel planted on rails at high speed
+    const yawDamping = -s.yawRate * (0.82 + 0.28 * flowMag * Math.pow(Math.max(1.0, lengthScale), 0.25));
+    s.yawRate += ((rudderTorque + backedHeadsailTorque + weatherHelm + yawDamping) / yawInertia) * hDt;
     s.heading = wrapAngle(s.heading + s.yawRate * hDt);
 
     let nextX = s.x + s.vx * hDt;
@@ -1334,19 +1372,26 @@ export class SailingPhysics {
       s.z = nextZ;
     }
 
-    // 16. Dynamic Wave Heave, Spring-Damper Pitch & Aerodynamic Heel
+    // 16. Dynamic Wave Heave, Spring-Damper Pitch & Aerodynamic Heel (scaled to hull dimensions & displacement)
     const targetHeave = (wCenter.height * 0.58 + (wBow.height + wStern.height) * 0.21) - 0.10;
-    const wavePitch = Math.atan2(wBow.height - wStern.height, 12.4);
-    const waveRoll = Math.atan2(wPort.height - wStbd.height, 3.6);
+    // Natural pitch/heave frequency scales down with hull length (~L^-0.78), keeping damping ratio constant (k ~ f^2, c ~ f)
+    const pitchFreqScale = 1.0 / Math.pow(Math.max(1.0, lengthScale), 0.78);
+    const pitchAmpScale = 1.0 / Math.pow(Math.max(1.0, lengthScale), 0.32);
+    const wavePitch = Math.atan2(wBow.height - wStern.height, waveSpan) * pitchAmpScale;
+    const waveRoll = Math.atan2(wPort.height - wStbd.height, beamSpan);
 
-    const dynamicPitch = wavePitch * (1.0 + 0.35 * heavySea) + s.waveImpact * 0.08 * (0.4 + 0.6 * heavySea);
+    const dynamicPitch = wavePitch * (1.0 + 0.35 * heavySea) + s.waveImpact * 0.08 * pitchFreqScale * (0.4 + 0.6 * heavySea);
     const clampedTargetPitch = Math.max(-0.38, Math.min(0.42, dynamicPitch));
 
-    const heaveAccel = (targetHeave - s.yHeave) * 28.0 - this.heaveVel * 5.8;
+    const heaveK = 28.0 * pitchFreqScale * pitchFreqScale;
+    const heaveC = 5.8 * pitchFreqScale;
+    const heaveAccel = (targetHeave - s.yHeave) * heaveK - this.heaveVel * heaveC;
     this.heaveVel += heaveAccel * hDt;
     s.yHeave += this.heaveVel * hDt;
 
-    const pitchAccel = (clampedTargetPitch - s.pitch) * 18.0 - this.pitchRate * 4.4;
+    const pitchK = 18.0 * pitchFreqScale * pitchFreqScale;
+    const pitchC = 4.4 * pitchFreqScale;
+    const pitchAccel = (clampedTargetPitch - s.pitch) * pitchK - this.pitchRate * pitchC;
     this.pitchRate += pitchAccel * hDt;
     s.pitch = Math.max(-0.38, Math.min(0.42, s.pitch + this.pitchRate * hDt));
 
@@ -1355,7 +1400,7 @@ export class SailingPhysics {
     // - Past ~30° under heavy topsails or over-sheeted stall, righting stiffness softens and lays the yacht over up to ~78°
     // - Heavy lead keel self-rights smoothly as soon as sheets are eased or sails are reefed!
     const rawHeelMoment =
-      (-totalLatSailForce * ceLever * (1.0 + 0.90 * stallFactor)) / (33500 * boatPolars.stability);
+      (-totalLatSailForce * ceLever * (1.0 + 0.90 * stallFactor)) / (33500 * boatPolars.stability * forceScale);
     const heelSign = rawHeelMoment >= 0 ? 1 : -1;
     const absLoad = Math.abs(rawHeelMoment);
     const aeroTargetHeel =
@@ -1364,7 +1409,7 @@ export class SailingPhysics {
         : heelSign * (0.50 + 0.88 * Math.tanh((absLoad - 0.50) * 1.15));
     const maxHeel = 1.38; // ~79° beam-ends knockdown (never inverts 180°, self-rights on easing/reefing)
     const targetHeel = Math.max(-maxHeel, Math.min(maxHeel, aeroTargetHeel + waveRoll * (0.42 + 0.38 * heavySea)));
-    const heelResp = Math.abs(targetHeel) > Math.abs(s.heel) ? 2.5 + 1.1 * heavySea : 1.9 + 0.8 * heavySea;
+    const heelResp = (Math.abs(targetHeel) > Math.abs(s.heel) ? 2.5 + 1.1 * heavySea : 1.9 + 0.8 * heavySea) * motionPeriodScale;
     s.heel += (targetHeel - s.heel) * Math.min(1, hDt * heelResp);
 
     if (Math.abs(s.heel) > 0.82 && s.sailHoist > 0.36 && this.overpowerToastCooldown <= 0) {

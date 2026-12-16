@@ -21,6 +21,16 @@ export interface BoatPolarProfile {
   hullSpeedMult: number;
   agility: number;
   massKg: number;
+  /** Real waterline/hull length (m) for wave spanning & pitch period */
+  lengthM: number;
+  /** Real hull beam (m) for roll wave spanning */
+  beamM: number;
+  /** Rotational yaw inertia multiplier (1.0 = Tally Ho 30t, 3.6 = L'Hermione 1160t) */
+  yawInertia: number;
+  /** Rudder/wheel response speed (rad/s-like lerp factor; lower = heavier ship's wheel) */
+  helmRate: number;
+  /** Closest apparent wind angle (deg) before sails luff / stall in irons */
+  minPointingDeg: number;
 }
 
 export interface BoatSpec {
@@ -66,6 +76,11 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       hullSpeedMult: 1.00,
       agility: 1.00,
       massKg: 30000,
+      lengthM: 14.5,
+      beamM: 3.9,
+      yawInertia: 1.00,
+      helmRate: 5.2,
+      minPointingDeg: 32,
     },
   },
   'la-goleta': {
@@ -90,8 +105,13 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       stability: 1.05,
       sailAreaMult: 1.02,
       hullSpeedMult: 1.03,
-      agility: 0.96,
+      agility: 0.86,
       massKg: 31500,
+      lengthM: 18.0,
+      beamM: 4.5,
+      yawInertia: 1.28,
+      helmRate: 4.0,
+      minPointingDeg: 37,
     },
   },
   'johanna-lucretia': {
@@ -116,8 +136,13 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       stability: 1.16,
       sailAreaMult: 1.14,
       hullSpeedMult: 1.07,
-      agility: 0.91,
+      agility: 0.66,
       massKg: 42000,
+      lengthM: 28.0,
+      beamM: 5.6,
+      yawInertia: 1.85,
+      helmRate: 2.7,
+      minPointingDeg: 40,
     },
   },
   'la-belle-poule': {
@@ -142,8 +167,13 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       stability: 1.14,
       sailAreaMult: 1.15,
       hullSpeedMult: 1.08,
-      agility: 0.93,
+      agility: 0.70,
       massKg: 39500,
+      lengthM: 26.5,
+      beamM: 5.4,
+      yawInertia: 1.75,
+      helmRate: 2.9,
+      minPointingDeg: 39,
     },
   },
   'jolie-brise': {
@@ -170,6 +200,11 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       hullSpeedMult: 1.00,
       agility: 1.00,
       massKg: 30000,
+      lengthM: 14.5,
+      beamM: 3.9,
+      yawInertia: 1.00,
+      helmRate: 5.2,
+      minPointingDeg: 32,
     },
   },
   tuiga: {
@@ -196,6 +231,11 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       hullSpeedMult: 1.28,
       agility: 1.24,
       massKg: 26000,
+      lengthM: 23.0,
+      beamM: 4.1,
+      yawInertia: 0.92,
+      helmRate: 5.0,
+      minPointingDeg: 29,
     },
   },
   'lady-anne': {
@@ -222,6 +262,11 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       hullSpeedMult: 1.31,
       agility: 1.22,
       massKg: 26500,
+      lengthM: 23.2,
+      beamM: 4.1,
+      yawInertia: 0.94,
+      helmRate: 4.9,
+      minPointingDeg: 29,
     },
   },
   'pen-duick': {
@@ -248,6 +293,11 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       hullSpeedMult: 1.24,
       agility: 1.30,
       massKg: 21000,
+      lengthM: 15.1,
+      beamM: 2.9,
+      yawInertia: 0.78,
+      helmRate: 6.0,
+      minPointingDeg: 28,
     },
   },
   duyfken: {
@@ -272,8 +322,13 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       stability: 1.22,
       sailAreaMult: 1.18,
       hullSpeedMult: 0.96,
-      agility: 0.86,
+      agility: 0.44,
       massKg: 48000,
+      lengthM: 20.0,
+      beamM: 6.0,
+      yawInertia: 2.60,
+      helmRate: 1.65,
+      minPointingDeg: 60,
     },
   },
   hermione: {
@@ -298,8 +353,13 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       stability: 1.45,
       sailAreaMult: 1.38,
       hullSpeedMult: 1.28,
-      agility: 0.72,
+      agility: 0.26,
       massKg: 1160000,
+      lengthM: 44.2,
+      beamM: 11.2,
+      yawInertia: 5.20,
+      helmRate: 0.95,
+      minPointingDeg: 54,
     },
   },
 };
