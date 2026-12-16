@@ -902,6 +902,13 @@ def build_hermione_rigging(mats):
     sp_gaff = make_smooth_spar("HermSpankerGaff", (0.0, 0.0, 0.0), (0.0, -7.20, 3.80), 0.095, 0.052, mats["spruce"], segments=12)
     sp_gaff.parent = sp_gaff_piv
 
+    # Spritsail yard ("Vergue de civadière") slung right under the bowsprit cap
+    sprit_piv = bpy.data.objects.new("HermSpritYardPivot", None)
+    sprit_piv.location = (0.0, 23.60, 7.88)
+    bpy.context.collection.objects.link(sprit_piv)
+    sprit_yard = make_smooth_spar("HermSpritYard", (-5.40, 0.0, 0.0), (5.40, 0.0, 0.0), 0.095, 0.060, mats["black_spar"], segments=12)
+    sprit_yard.parent = sprit_piv
+
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)

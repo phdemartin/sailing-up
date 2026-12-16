@@ -18,12 +18,22 @@ import { computeFleetWindShadow } from './windShadow';
 
 export type AnchorState = 'STOWED' | 'DROPPING' | 'ANCHORED' | 'RAISING' | 'MOORED';
 
+export interface CustomSailPhysics {
+  active: boolean;
+  canvasFactor: number;     // 0..1.15 weighted hoisted sail area
+  ceHeightFactor: number;   // 0..1 normalized center-of-effort height
+  balanceBias: number;      // -1 (bow-heavy / pays off) .. +1 (stern-heavy / rounds up)
+  hoistedCount: number;
+  totalCount: number;
+}
+
 export interface SimInput {
   steerAbsNormX: number | null; // -1 (left screen edge) .. +1 (right screen edge)
   steerKeyDir: number;          // -1..+1 optional fallback
   centerTiller: boolean;
   sheetDir: number;             // -1 (ArrowLeft) .. +1 (ArrowRight)
   hoistDir: number;             // -1 (ArrowDown) .. +1 (ArrowUp)
+  customSails?: CustomSailPhysics;
 }
 
 export interface SavedSession {
@@ -920,6 +930,24 @@ export class SailingPhysics {
       }
     }
 
+    // Individual sail override (direct-click sail management on tall ships & schooners)
+    const customSails = input.customSails;
+    if (customSails?.active) {
+      const isSqRig = boatSpec.rigType === 'frigate_3m' || boatSpec.rigType === 'dutch_jacht';
+      const sqReachBoost = isSqRig
+        ? 1.0 + 0.21 * smoothstep((72 * Math.PI) / 180, (150 * Math.PI) / 180, absAwa)
+        : 1.0;
+      effectiveCanvas = customSails.canvasFactor * sqReachBoost;
+      if (customSails.hoistedCount <= 0) {
+        s.sailConfigLabel = tr('À sec de toile', 'Bare Poles');
+      } else {
+        s.sailConfigLabel = tr(
+          `Voilure perso (${customSails.hoistedCount}/${customSails.totalCount})`,
+          `Custom Sails (${customSails.hoistedCount}/${customSails.totalCount})`
+        );
+      }
+    }
+
     // True aerodynamic angle of attack: alpha = apparent wind angle - |boom angle|
     // Peak lift-to-drag sits right off the luffing edge (alpha ≈ 18°–22°).
     // Easing slightly past optimal triggers immediate luffing; over-sheeting causes stall (décrochage):
@@ -1020,8 +1048,9 @@ export class SailingPhysics {
     const totalLatSailForce = latSailForce + spiLatForce;
 
     // Higher sails (topsails, flying jib, fisherman staysail) raise the center-of-effort lever arm
-    const ceLever =
-      0.55 + 0.35 * Math.min(1, s.sailHoist / 0.65) + 0.50 * smoothstep(0.60, 1.0, s.sailHoist);
+    const ceLever = customSails?.active
+      ? 0.50 + 0.88 * customSails.ceHeightFactor
+      : 0.55 + 0.35 * Math.min(1, s.sailHoist / 0.65) + 0.50 * smoothstep(0.60, 1.0, s.sailHoist);
 
     // Bare-poles hull & mast windage (pushes boat astern when head-to-wind, drifts leeward broadside!)
     const fwdX = Math.sin(s.heading);
@@ -1188,7 +1217,10 @@ export class SailingPhysics {
       !reversingHard && effectiveCanvas > 0.1
         ? s.tillerAngle * tackZone * Math.min(1.0, awsMs / 6.0) * Math.min(1.0, effectiveCanvas * 1.4) * 0.16 * motionPeriodScale
         : 0;
-    const weatherHelm = -s.heel * (0.058 + 0.030 * stallFactor + 0.042 * railBuried) * Math.min(1, flowMag / 3);
+    const sailBalanceTorque = customSails?.active
+      ? customSails.balanceBias * 0.055 * Math.min(1, awsMs / 8.0) * Math.min(1, flowMag / 2.2) * (s.apparentWindAngleRad >= 0 ? 1 : -1)
+      : 0;
+    const weatherHelm = -s.heel * (0.058 + 0.030 * stallFactor + 0.042 * railBuried) * Math.min(1, flowMag / 3) + sailBalanceTorque;
     // Hydrodynamic yaw resistance grows with speed & hull length so heavy ships feel planted on rails at high speed
     const yawDamping = -s.yawRate * (0.82 + 0.28 * flowMag * Math.pow(Math.max(1.0, lengthScale), 0.25));
     s.yawRate += ((rudderTorque + backedHeadsailTorque + weatherHelm + yawDamping) / yawInertia) * hDt;

@@ -1136,6 +1136,8 @@ async function bootstrap() {
       camCtrl.setBoatId(nextBoatId);
       syncOceanBoatScale(nextBoatId);
       await boat.switchBoat(nextBoatId);
+      boat.clearSailOverrides();
+      refreshFurledSailsBar();
       hud.setBoatSelection(nextBoatId);
       multiplayer.sendBoatMeta(nextBoatId, loadSavedSailorName());
       const spec = getBoatSpec(nextBoatId);
@@ -1297,12 +1299,119 @@ async function bootstrap() {
 
   const canvas = renderer.domElement;
 
+  // ── Direct-Click Sail Raycasting, Hover Tooltip & Furled-Sail Quick-Hoist Bar ──
+  const sailRaycaster = new THREE.Raycaster();
+  const sailNdc = new THREE.Vector2();
+  let leftDownX = 0;
+  let leftDownY = 0;
+  let leftDownOnCanvas = false;
+  let lastHoverCheckMs = 0;
+
+  const sailHoverTip = document.createElement('div');
+  sailHoverTip.style.cssText =
+    'position:fixed;z-index:45;pointer-events:none;display:none;padding:5px 10px;border-radius:8px;' +
+    'background:rgba(8,20,31,0.88);border:1px solid rgba(212,162,76,0.55);color:#f3ece0;' +
+    'font:600 12px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,0.45);' +
+    'backdrop-filter:blur(6px);white-space:nowrap;';
+  document.body.appendChild(sailHoverTip);
+
+  const furledSailsBar = document.createElement('div');
+  furledSailsBar.style.cssText =
+    'position:fixed;left:14px;bottom:94px;z-index:60;display:none;flex-wrap:wrap;align-items:center;gap:6px;max-width:520px;' +
+    'padding:6px 9px;border-radius:10px;background:rgba(8,20,31,0.82);border:1px solid rgba(212,162,76,0.42);' +
+    'backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,0.45);pointer-events:auto;';
+  document.body.appendChild(furledSailsBar);
+
+  function refreshFurledSailsBar() {
+    if (!boat.supportsIndividualSails() || !boat.hasSailOverrides()) {
+      furledSailsBar.style.display = 'none';
+      furledSailsBar.replaceChildren();
+      return;
+    }
+    const sails = boat.getAllInteractiveSails();
+    const furled = sails.filter((sl) => sl.targetHoist < 0.5);
+    if (furled.length === 0) {
+      furledSailsBar.style.display = 'none';
+      furledSailsBar.replaceChildren();
+      return;
+    }
+    furledSailsBar.replaceChildren();
+    const hdr = document.createElement('span');
+    hdr.textContent = tr('Voiles carguées :', 'Furled sails:');
+    hdr.style.cssText = 'color:#9fb6c8;font:600 11px/1.2 system-ui,-apple-system,sans-serif;margin-right:2px;';
+    furledSailsBar.appendChild(hdr);
+    for (const sl of furled) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = `▲ ${tr(sl.labelFr, sl.labelEn)}`;
+      btn.title = tr('Cliquer pour hisser cette voile', 'Click to hoist this sail');
+      btn.style.cssText =
+        'cursor:pointer;padding:4px 9px;border-radius:7px;border:1px solid rgba(212,162,76,0.55);' +
+        'background:rgba(10,24,36,0.84);color:#f3d89c;font:600 11.5px/1.2 system-ui,-apple-system,sans-serif;' +
+        'backdrop-filter:blur(6px);';
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const updated = boat.toggleSail(sl.key);
+        if (updated) {
+          physics.showToast(
+            `⛵ ${tr(updated.labelFr, updated.labelEn)} — ${tr('Hissée', 'Hoisted')}`,
+            1.6
+          );
+        }
+        refreshFurledSailsBar();
+      });
+      furledSailsBar.appendChild(btn);
+    }
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.textContent = tr('↻ Tout (↑/↓)', '↻ All (↑/↓)');
+    resetBtn.title = tr('Revenir au réglage global des voiles', 'Return to global sail hoist');
+    resetBtn.style.cssText =
+      'cursor:pointer;padding:4px 9px;border-radius:7px;border:1px solid rgba(148,176,198,0.45);' +
+      'background:rgba(14,32,46,0.82);color:#cbd9e6;font:600 11.5px/1.2 system-ui,-apple-system,sans-serif;' +
+      'backdrop-filter:blur(6px);';
+    resetBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      boat.clearSailOverrides();
+      refreshFurledSailsBar();
+      physics.showToast(tr('⛵ Voilure repassée en mode global (↑/↓)', '⛵ Returned to global sail control (↑/↓)'), 1.8);
+    });
+    furledSailsBar.appendChild(resetBtn);
+    furledSailsBar.style.display = 'flex';
+  }
+
+  function pickInteractiveSail(clientX: number, clientY: number): string | null {
+    if (!boat.supportsIndividualSails()) return null;
+    const targets = boat.getInteractiveSailTargets();
+    if (targets.length === 0) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    sailNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    sailNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    sailRaycaster.setFromCamera(sailNdc, camera);
+    const hits = sailRaycaster.intersectObjects(targets, true);
+    for (const h of hits) {
+      const k = boat.getSailKeyFromObject(h.object);
+      if (k) return k;
+    }
+    return null;
+  }
+
+  function hideSailHover() {
+    boat.setHoveredSail(null);
+    sailHoverTip.style.display = 'none';
+    if (canvas.style.cursor === 'pointer') canvas.style.cursor = '';
+  }
+
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   canvas.addEventListener('mousedown', (e) => {
     audio.unlock();
     if (e.button === 0) {
       leftMouseDown = true;
+      leftDownOnCanvas = true;
+      leftDownX = e.clientX;
+      leftDownY = e.clientY;
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
     } else if (e.button === 2) {
@@ -1313,12 +1422,35 @@ async function bootstrap() {
   });
 
   window.addEventListener('mouseup', (e) => {
-    if (e.button === 0) leftMouseDown = false;
+    if (e.button === 0) {
+      const wasShortClick =
+        leftDownOnCanvas &&
+        Math.hypot(e.clientX - leftDownX, e.clientY - leftDownY) < 6 &&
+        !hud.welcomeOpen &&
+        !hud.chartOpen &&
+        !hud.multiOpen;
+      leftMouseDown = false;
+      leftDownOnCanvas = false;
+      if (wasShortClick && boat.supportsIndividualSails()) {
+        const key = pickInteractiveSail(e.clientX, e.clientY);
+        if (key) {
+          const info = boat.toggleSail(key);
+          if (info) {
+            const action = info.targetHoist > 0.5 ? tr('Hissée', 'Hoisted') : tr('Carguée', 'Furled');
+            physics.showToast(`⛵ ${tr(info.labelFr, info.labelEn)} — ${action}`, 1.7);
+            refreshFurledSailsBar();
+          }
+        }
+      }
+    }
     if (e.button === 2) rightMouseDown = false;
   });
 
   window.addEventListener('mousemove', (e) => {
-    if (hud.welcomeOpen || hud.chartOpen || hud.multiOpen) return;
+    if (hud.welcomeOpen || hud.chartOpen || hud.multiOpen) {
+      hideSailHover();
+      return;
+    }
 
     const dx = e.clientX - lastMouseX;
     const dy = e.clientY - lastMouseY;
@@ -1326,9 +1458,34 @@ async function bootstrap() {
     lastMouseY = e.clientY;
 
     if (rightMouseDown || leftMouseDown) {
+      hideSailHover();
       camCtrl.lookOrbit(dx, dy);
     } else if (!paused && !(e.target as HTMLElement | null)?.closest?.('.glass, button, input, .welcome-overlay, .chart-modal, .multi-modal')) {
       pendingSteerNormX = THREE.MathUtils.clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+      const nowMs = performance.now();
+      if (boat.supportsIndividualSails() && nowMs - lastHoverCheckMs > 45) {
+        lastHoverCheckMs = nowMs;
+        const key = pickInteractiveSail(e.clientX, e.clientY);
+        if (key) {
+          boat.setHoveredSail(key);
+          const info = boat.getSailInfo(key);
+          if (info) {
+            const act = info.targetHoist > 0.5 ? tr('Cliquer pour carguer', 'Click to furl') : tr('Cliquer pour hisser', 'Click to hoist');
+            sailHoverTip.textContent = `⛵ ${tr(info.labelFr, info.labelEn)} · ${act}`;
+            sailHoverTip.style.left = `${Math.min(window.innerWidth - 260, e.clientX + 16)}px`;
+            sailHoverTip.style.top = `${Math.max(12, e.clientY - 34)}px`;
+            sailHoverTip.style.display = 'block';
+            canvas.style.cursor = 'pointer';
+          }
+        } else {
+          hideSailHover();
+        }
+      } else if (sailHoverTip.style.display === 'block') {
+        sailHoverTip.style.left = `${Math.min(window.innerWidth - 260, e.clientX + 16)}px`;
+        sailHoverTip.style.top = `${Math.max(12, e.clientY - 34)}px`;
+      }
+    } else {
+      hideSailHover();
     }
   });
 
@@ -1591,12 +1748,17 @@ async function bootstrap() {
     );
 
     if (activeDt > 0) {
+      if (hoistDir !== 0 && boat.hasSailOverrides()) {
+        boat.clearSailOverrides();
+        refreshFurledSailsBar();
+      }
       const input: SimInput = {
         steerAbsNormX: pendingSteerNormX,
         steerKeyDir,
         centerTiller: false,
         sheetDir,
         hoistDir,
+        customSails: boat.getCustomSailPhysics(),
       };
       physics.step(activeDt, simTime, input);
       if (simTime - lastSaveTime > 3.0) {
