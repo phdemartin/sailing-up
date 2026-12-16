@@ -66,8 +66,9 @@ export class CameraController {
     if (this.mode === 'HELM') {
       this.helmFov = THREE.MathUtils.clamp(this.helmFov - delta * 4.5, 28, 86);
     } else {
-      const factor = Math.pow(0.88, delta);
-      this.droneDistance = THREE.MathUtils.clamp(this.droneDistance * factor, 13, 170);
+      const stepBase = this.droneDistance > 160 ? 0.82 : 0.88;
+      const factor = Math.pow(stepBase, delta);
+      this.droneDistance = THREE.MathUtils.clamp(this.droneDistance * factor, 13, 3800);
     }
   }
 
@@ -77,7 +78,7 @@ export class CameraController {
       this.helmPitchOffset = THREE.MathUtils.clamp(this.helmPitchOffset - dy * 0.0035, -0.65, 1.05);
     } else {
       this.droneAzimuth -= dx * 0.0055;
-      this.droneElevation = THREE.MathUtils.clamp(this.droneElevation + dy * 0.0045, 0.05, 1.32);
+      this.droneElevation = THREE.MathUtils.clamp(this.droneElevation + dy * 0.0045, 0.05, 1.48);
     }
   }
 
