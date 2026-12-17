@@ -206,6 +206,14 @@ export class TallyHoBoat {
   private sternNavHalo!: THREE.Sprite;
   private cabinDoorHalo!: THREE.Sprite;
   private cabinGlowMats: THREE.MeshStandardMaterial[] = [];
+  private tallShipLanternMats: THREE.MeshStandardMaterial[] = [];
+  private tallShipWindowMats: THREE.MeshStandardMaterial[] = [];
+  private tallShipWindowEmissiveTex: THREE.CanvasTexture | null = null;
+  private tallShipLanternHalos: THREE.Sprite[] = [];
+  private sternLanternLight: THREE.PointLight | null = null;
+  private victoryGuns: Array<{ obj: THREE.Object3D; deck: 'Low' | 'Mid' | 'Upp'; side: number; baseX: number }> = [];
+  private victoryGunLids: Array<{ obj: THREE.Object3D; deck: 'Low' | 'Mid' | 'Upp'; side: number; baseX: number; baseY: number }> = [];
+  private gunportCloseFrac: Record<'Low' | 'Mid' | 'Upp', number> = { Low: 0, Mid: 0, Upp: 0 };
   private outerBowspritStays: THREE.Object3D[] = [];
   private portTellMat!: THREE.MeshStandardMaterial;
   private stbdTellMat!: THREE.MeshStandardMaterial;
@@ -374,6 +382,26 @@ export class TallyHoBoat {
       mat.dispose();
     }
     this.cabinGlowMats = [];
+    for (const mat of this.tallShipLanternMats) {
+      mat.dispose();
+    }
+    this.tallShipLanternMats = [];
+    for (const mat of this.tallShipWindowMats) {
+      mat.dispose();
+    }
+    this.tallShipWindowMats = [];
+    for (const sp of this.tallShipLanternHalos) {
+      sp.removeFromParent();
+      sp.material.map?.dispose();
+      sp.material.dispose();
+    }
+    this.tallShipLanternHalos = [];
+    if (this.sternLanternLight) {
+      this.sternLanternLight.intensity = 0;
+    }
+    this.victoryGuns = [];
+    this.victoryGunLids = [];
+    this.gunportCloseFrac = { Low: 0, Mid: 0, Upp: 0 };
     this.outerBowspritStays = [];
   }
 
@@ -497,6 +525,119 @@ export class TallyHoBoat {
           glowMat.emissiveIntensity = 0;
           m.material = glowMat;
           this.cabinGlowMats.push(glowMat);
+        } else if (
+          /SternLant(?:ern)?Glass/.test(obj.name) &&
+          m.material instanceof THREE.MeshStandardMaterial
+        ) {
+          // Authentic glowing stern lanterns on HMS Victory (3), L'Hermione (1) & Duyfken (1)
+          const lantMat = m.material.clone();
+          lantMat.emissive.setHex(0xffb84a);
+          lantMat.emissiveIntensity = 0;
+          m.material = lantMat;
+          this.tallShipLanternMats.push(lantMat);
+          // Add warm golden halo sprite at the exact lantern glass center
+          m.geometry.computeBoundingBox();
+          const bb = m.geometry.boundingBox;
+          if (bb) {
+            const center = new THREE.Vector3();
+            bb.getCenter(center);
+            m.updateWorldMatrix(true, false);
+            center.applyMatrix4(m.matrixWorld);
+            const hCanvas = document.createElement('canvas');
+            hCanvas.width = 64;
+            hCanvas.height = 64;
+            const hCtx = hCanvas.getContext('2d')!;
+            const grad = hCtx.createRadialGradient(32, 32, 2, 32, 32, 32);
+            grad.addColorStop(0, 'rgba(255, 224, 150, 0.95)');
+            grad.addColorStop(0.35, 'rgba(255, 175, 65, 0.55)');
+            grad.addColorStop(1, 'rgba(255, 140, 20, 0.0)');
+            hCtx.fillStyle = grad;
+            hCtx.fillRect(0, 0, 64, 64);
+            const hTex = new THREE.CanvasTexture(hCanvas);
+            const spMat = new THREE.SpriteMaterial({
+              map: hTex,
+              transparent: true,
+              opacity: 0,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            });
+            const sp = new THREE.Sprite(spMat);
+            const haloSize = boatId === 'victory' ? 3.8 : boatId === 'hermione' ? 2.8 : 1.75;
+            sp.scale.set(haloSize, haloSize, 1);
+            sp.position.copy(center);
+            sp.visible = false;
+            this.hullGroup.add(sp);
+            this.tallShipLanternHalos.push(sp);
+          }
+        } else if (
+          /SternWin_|QGWin_|SternPortGlass_/.test(obj.name) &&
+          m.material instanceof THREE.MeshStandardMaterial
+        ) {
+          // Subtle, cozy candlelit cabin windows on all 3 Tall Ships:
+          // Use an emissiveMap where ONLY the glass panes glow warm amber and the wooden mullions ("petits bois")
+          // stay pure black (dark silhouette in contre-jour at night, light wood by day)!
+          const winMat = m.material.clone();
+          winMat.emissive.setHex(0xffa43c);
+          if (/SternWin_|QGWin_/.test(obj.name)) {
+            if (!this.tallShipWindowEmissiveTex) {
+              const w = 128;
+              const h = 160;
+              const c = document.createElement('canvas');
+              c.width = w;
+              c.height = h;
+              const ctx = c.getContext('2d')!;
+              // Warm candlelit glass gradient (brighter lower-middle inside cabin, softer near ceiling)
+              const g = ctx.createLinearGradient(0, 0, 0, h);
+              g.addColorStop(0.0, '#b8681c');
+              g.addColorStop(0.55, '#ffd078');
+              g.addColorStop(1.0, '#ffae42');
+              ctx.fillStyle = g;
+              ctx.fillRect(0, 0, w, h);
+              // Pure black outer frame + 3x4 wooden mullions ("petits bois") -> dark backlit silhouette at night!
+              ctx.fillStyle = '#000000';
+              const pad = 9;
+              ctx.fillRect(0, 0, w, pad);
+              ctx.fillRect(0, h - pad, w, pad);
+              ctx.fillRect(0, 0, pad, h);
+              ctx.fillRect(w - pad, 0, pad, h);
+              for (const bx of [Math.floor(w / 3), Math.floor((2 * w) / 3)]) {
+                ctx.fillRect(bx - 4, 0, 8, h);
+              }
+              for (const by of [Math.floor(h / 4), Math.floor(h / 2), Math.floor((3 * h) / 4)]) {
+                ctx.fillRect(0, by - 4, w, 8);
+              }
+              const tex = new THREE.CanvasTexture(c);
+              tex.colorSpace = THREE.SRGBColorSpace;
+              this.tallShipWindowEmissiveTex = tex;
+            }
+            winMat.emissiveMap = this.tallShipWindowEmissiveTex;
+          }
+          winMat.emissiveIntensity = 0;
+          m.material = winMat;
+          this.tallShipWindowMats.push(winMat);
+        }
+        // Collect HMS Victory cannons & hinged gunport lids for heavy-weather animation!
+        if (boatId === 'victory') {
+          const gm = /^Gun_(Low|Mid|Upp)_(-?1)_(\d+)$/.exec(obj.name);
+          if (gm) {
+            this.victoryGuns.push({
+              obj,
+              deck: gm[1] as 'Low' | 'Mid' | 'Upp',
+              side: Number(gm[2]),
+              baseX: obj.position.x,
+            });
+          } else {
+            const lm = /^GPLid_(Low|Mid|Upp)_(-?1)_(\d+)$/.exec(obj.name);
+            if (lm) {
+              this.victoryGunLids.push({
+                obj,
+                deck: lm[1] as 'Low' | 'Mid' | 'Upp',
+                side: Number(lm[2]),
+                baseX: obj.position.x,
+                baseY: obj.position.y,
+              });
+            }
+          }
         }
       }
       if (obj.name === 'RudderAssembly' || obj.name === 'RudderPivot') {
@@ -552,6 +693,22 @@ export class TallyHoBoat {
 
     this.modelRoot = model;
     this.hullGroup.add(model);
+
+    // Position the warm candlelight stern-lantern PointLight right behind the tall ship's stern lanterns!
+    if (this.sternLanternLight) {
+      if (boatId === 'victory') {
+        this.sternLanternLight.position.set(0, 14.2, 33.4);
+        this.sternLanternLight.distance = 28;
+      } else if (boatId === 'hermione') {
+        this.sternLanternLight.position.set(0, 7.8, 23.2);
+        this.sternLanternLight.distance = 20;
+      } else if (boatId === 'duyfken') {
+        this.sternLanternLight.position.set(0, 6.2, 9.4);
+        this.sternLanternLight.distance = 12;
+      } else {
+        this.sternLanternLight.intensity = 0;
+      }
+    }
   }
 
   public async switchBoat(boatId: BoatId): Promise<void> {
@@ -653,6 +810,26 @@ export class TallyHoBoat {
       mat.dispose();
     }
     this.cabinGlowMats = [];
+    for (const mat of this.tallShipLanternMats) {
+      mat.dispose();
+    }
+    this.tallShipLanternMats = [];
+    for (const mat of this.tallShipWindowMats) {
+      mat.dispose();
+    }
+    this.tallShipWindowMats = [];
+    for (const sp of this.tallShipLanternHalos) {
+      sp.removeFromParent();
+      sp.material.map?.dispose();
+      sp.material.dispose();
+    }
+    this.tallShipLanternHalos = [];
+    if (this.sternLanternLight) {
+      this.sternLanternLight.intensity = 0;
+    }
+    this.victoryGuns = [];
+    this.victoryGunLids = [];
+    this.gunportCloseFrac = { Low: 0, Mid: 0, Upp: 0 };
     this.outerBowspritStays = [];
     for (const sp of [
       this.portNavHalo,
@@ -1523,7 +1700,8 @@ export class TallyHoBoat {
     }
     if (this.tallShipRopes.length === 0) {
       const tsRopeGeom = new THREE.CylinderGeometry(0.045, 0.045, 1.0, 5);
-      const tsRopeMat = new THREE.MeshStandardMaterial({ color: 0x6b5336, roughness: 0.94 });
+      // Warm light natural hemp beige (authentic 17th-18th century running rigging!)
+      const tsRopeMat = new THREE.MeshStandardMaterial({ color: 0xd6c39c, roughness: 0.90 });
       for (let i = 0; i < 26; i++) {
         const rm = new THREE.Mesh(tsRopeGeom, tsRopeMat);
         rm.frustumCulled = false;
@@ -1604,6 +1782,11 @@ export class TallyHoBoat {
       this.stbdNavLight = new THREE.PointLight(0x20f068, 0, 4.5, 1.8);
       this.stbdNavLight.position.set(1.76, 1.80, -1.85);
       this.hullGroup.add(this.stbdNavLight);
+
+      // Warm golden candlelight pool for Tall Ship stern lanterns (Victory, L'Hermione, Duyfken)
+      this.sternLanternLight = new THREE.PointLight(0xffb44c, 0, 26, 1.5);
+      this.sternLanternLight.position.set(0, 14.2, 33.4);
+      this.hullGroup.add(this.sternLanternLight);
     }
 
     const makeHalo = (hex: string, scale: number, x: number, y: number, z: number): THREE.Sprite => {
@@ -2592,10 +2775,70 @@ export class TallyHoBoat {
     this.foreMastNavBulb.visible = isSchoonerNav;
     this.foreMastNavHalo.visible = showHalos && isSchoonerNav;
     this.foreMastNavHalo.material.opacity = navVis * 0.88;
-    this.sternNavHalo.visible = showHalos;
+    const hasTallShipLanterns = this.tallShipLanternMats.length > 0;
+    this.sternNavBulb.visible = !hasTallShipLanterns;
+    this.sternNavHalo.visible = showHalos && !hasTallShipLanterns;
     this.sternNavHalo.material.opacity = navVis * 0.72;
-    this.cabinDoorHalo.visible = showHalos;
+    this.cabinDoorHalo.visible = showHalos && !hasTallShipLanterns;
     this.cabinDoorHalo.material.opacity = navVis * (0.28 + 0.52 * this.cabinOpen);
+
+    // Tall ship warm stern lanterns + subtle candlelit cabin windows at dusk & night!
+    const candleFlicker = 1.0 + 0.06 * Math.sin(p.time * 5.7) + 0.04 * Math.sin(p.time * 13.3);
+    const lanternInt = navVis * 3.4 * candleFlicker;
+    for (const mat of this.tallShipLanternMats) {
+      mat.emissiveIntensity = lanternInt;
+    }
+    for (const sp of this.tallShipLanternHalos) {
+      sp.visible = showHalos;
+      sp.material.opacity = navVis * 0.78 * candleFlicker;
+    }
+    if (this.sternLanternLight) {
+      const basePool = this.boatId === 'victory' ? 8.5 : this.boatId === 'hermione' ? 5.5 : this.boatId === 'duyfken' ? 2.8 : 0;
+      this.sternLanternLight.intensity = navVis * basePool * candleFlicker;
+    }
+    // Gentle, cozy candlelit glow strictly through the glass panes (wooden mullions stay dark in contre-jour!)
+    const windowGlowInt = navVis * 0.68 * (0.96 + 0.04 * Math.sin(p.time * 3.1));
+    for (const mat of this.tallShipWindowMats) {
+      mat.emissiveIntensity = windowGlowInt;
+    }
+
+    // HMS Victory heavy-weather gunport closing animation:
+    // As wind or heel rises, crew runs cannons in and lowers the red-lined gunport lids deck-by-deck!
+    if (this.boatId === 'victory' && (this.victoryGuns.length > 0 || this.victoryGunLids.length > 0)) {
+      const heelDeg = (Math.abs(this.hullGroup.rotation.z) * 180) / Math.PI;
+      const windKts = p.trueWindSpeedKts;
+      const targetClose: Record<'Low' | 'Mid' | 'Upp', number> = {
+        Low: windKts >= 16 || heelDeg >= 5.0 ? 1 : 0,
+        Mid: windKts >= 22 || heelDeg >= 9.0 ? 1 : 0,
+        Upp: windKts >= 27 || heelDeg >= 13.5 ? 1 : 0,
+      };
+      const animStep = Math.min(1, dt * 0.85);
+      for (const dk of ['Low', 'Mid', 'Upp'] as const) {
+        const cur = this.gunportCloseFrac[dk];
+        const tgt = targetClose[dk];
+        if (Math.abs(tgt - cur) > 0.001) {
+          this.gunportCloseFrac[dk] = cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), animStep);
+        }
+      }
+      // Step 1 (0.00 -> 0.52): cannons smoothly run INWARD inside the hull
+      for (const g of this.victoryGuns) {
+        const cf = this.gunportCloseFrac[g.deck];
+        const retract = THREE.MathUtils.smoothstep(cf, 0.0, 0.52);
+        g.obj.position.x = g.baseX - g.side * 1.18 * retract;
+      }
+      // Step 2 (0.28 -> 1.00): hinged gunport lids swing DOWN 90 deg flush over the ports!
+      for (const lid of this.victoryGunLids) {
+        const cf = this.gunportCloseFrac[lid.deck];
+        const swing = THREE.MathUtils.smoothstep(cf, 0.28, 1.0);
+        const theta = swing * (Math.PI * 0.5);
+        // Pivot around top inner hinge edge of the 0.62 m lid
+        const hingeX = lid.baseX - lid.side * 0.31;
+        const hingeY = lid.baseY - 0.04;
+        lid.obj.position.x = hingeX + lid.side * 0.31 * Math.cos(theta) - lid.side * 0.03 * swing;
+        lid.obj.position.y = hingeY - 0.38 * Math.sin(theta);
+        lid.obj.rotation.z = -lid.side * theta;
+      }
+    }
 
     const cabinGlowInt = navVis * 2.95;
     for (const mat of this.cabinGlowMats) {
@@ -2757,10 +3000,10 @@ export class TallyHoBoat {
     if (this.duyfMizzenYardPivot) this.duyfMizzenYardPivot.rotation.y = mizzenYaw;
     const mizClew = this.updateMizzenLateen(lateenHoist, mizzenYaw, p);
 
-    // 4b. Visible 3D Hemp Sheets, Tacks & Yard Braces (real 3D rope cylinders, clearly visible!)
+    // 4b. Natural light-beige hemp Sheets, Tacks & Yard Braces anchored SOLIDLY to deck pinrails & catheads!
     if (this.duyfRigLines) this.duyfRigLines.visible = false;
     let rIdx = 0;
-    const setRope = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, thickness = 0.55) => {
+    const setRope = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, thickness = 0.28) => {
       if (rIdx >= this.tallShipRopes.length) return;
       const rm = this.tallShipRopes[rIdx++];
       const p0 = new THREE.Vector3(ax, ay, az);
@@ -2769,39 +3012,40 @@ export class TallyHoBoat {
       rm.scale.x = thickness;
       rm.scale.z = thickness;
     };
-    // Lower yard braces
-    setRope(fcPts.headL[0], fcPts.headL[1], fcPts.headL[2], -1.85, 3.2, 0.2, 0.55);
-    setRope(fcPts.headR[0], fcPts.headR[1], fcPts.headR[2], 1.85, 3.2, 0.2, 0.55);
-    setRope(mcPts.headL[0], mcPts.headL[1], mcPts.headL[2], -1.75, 4.1, 6.2, 0.55);
-    setRope(mcPts.headR[0], mcPts.headR[1], mcPts.headR[2], 1.75, 4.1, 6.2, 0.55);
+    // Lower yard braces anchored cleanly inside waist & quarterdeck rails
+    setRope(fcPts.headL[0], fcPts.headL[1], fcPts.headL[2], -1.85, 2.45, 0.4, 0.26);
+    setRope(fcPts.headR[0], fcPts.headR[1], fcPts.headR[2], 1.85, 2.45, 0.4, 0.26);
+    setRope(mcPts.headL[0], mcPts.headL[1], mcPts.headL[2], -1.30, 3.85, 5.8, 0.26);
+    setRope(mcPts.headR[0], mcPts.headR[1], mcPts.headR[2], 1.30, 3.85, 5.8, 0.26);
     if (fcHoist > 0.05) {
-      // Fore Course sheets & tacks
-      setRope(fcPts.clewL[0], fcPts.clewL[1], fcPts.clewL[2], -2.65, 2.35, -1.65, 0.65);
-      setRope(fcPts.clewR[0], fcPts.clewR[1], fcPts.clewR[2], 2.65, 2.35, -1.65, 0.65);
-      setRope(fcPts.clewL[0], fcPts.clewL[1], fcPts.clewL[2], -2.10, 2.75, -7.25, 0.55);
-      setRope(fcPts.clewR[0], fcPts.clewR[1], fcPts.clewR[2], 2.10, 2.75, -7.25, 0.55);
+      // Fore Course sheets (inboard of waist bulwark) & tacks (solidly to catheads at z=-6.35)
+      setRope(fcPts.clewL[0], fcPts.clewL[1], fcPts.clewL[2], -2.28, 2.15, -1.65, 0.30);
+      setRope(fcPts.clewR[0], fcPts.clewR[1], fcPts.clewR[2], 2.28, 2.15, -1.65, 0.30);
+      setRope(fcPts.clewL[0], fcPts.clewL[1], fcPts.clewL[2], -1.55, 2.86, -6.35, 0.28);
+      setRope(fcPts.clewR[0], fcPts.clewR[1], fcPts.clewR[2], 1.55, 2.86, -6.35, 0.28);
     }
     if (mcHoist > 0.05) {
-      // Main Course sheets & tacks
-      setRope(mcPts.clewL[0], mcPts.clewL[1], mcPts.clewL[2], -2.35, 3.35, 4.85, 0.68);
-      setRope(mcPts.clewR[0], mcPts.clewR[1], mcPts.clewR[2], 2.35, 3.35, 4.85, 0.68);
-      setRope(mcPts.clewL[0], mcPts.clewL[1], mcPts.clewL[2], -2.75, 2.35, -3.65, 0.58);
-      setRope(mcPts.clewR[0], mcPts.clewR[1], mcPts.clewR[2], 2.75, 2.35, -3.65, 0.58);
+      // Main Course sheets (inboard of stern castle rail) & tacks (inboard of fore waist rail)
+      setRope(mcPts.clewL[0], mcPts.clewL[1], mcPts.clewL[2], -1.55, 3.30, 4.45, 0.32);
+      setRope(mcPts.clewR[0], mcPts.clewR[1], mcPts.clewR[2], 1.55, 3.30, 4.45, 0.32);
+      setRope(mcPts.clewL[0], mcPts.clewL[1], mcPts.clewL[2], -2.15, 2.25, -3.55, 0.28);
+      setRope(mcPts.clewR[0], mcPts.clewR[1], mcPts.clewR[2], 2.15, 2.25, -3.55, 0.28);
     }
     if (ftHoist > 0.05) {
-      setRope(ftPts.clewL[0], ftPts.clewL[1], ftPts.clewL[2], fcPts.headL[0], fcPts.headL[1], fcPts.headL[2], 0.55);
-      setRope(ftPts.clewR[0], ftPts.clewR[1], ftPts.clewR[2], fcPts.headR[0], fcPts.headR[1], fcPts.headR[2], 0.55);
+      setRope(ftPts.clewL[0], ftPts.clewL[1], ftPts.clewL[2], fcPts.headL[0], fcPts.headL[1], fcPts.headL[2], 0.24);
+      setRope(ftPts.clewR[0], ftPts.clewR[1], ftPts.clewR[2], fcPts.headR[0], fcPts.headR[1], fcPts.headR[2], 0.24);
     }
     if (mtHoist > 0.05) {
-      setRope(mtPts.clewL[0], mtPts.clewL[1], mtPts.clewL[2], mcPts.headL[0], mcPts.headL[1], mcPts.headL[2], 0.55);
-      setRope(mtPts.clewR[0], mtPts.clewR[1], mtPts.clewR[2], mcPts.headR[0], mcPts.headR[1], mcPts.headR[2], 0.55);
+      setRope(mtPts.clewL[0], mtPts.clewL[1], mtPts.clewL[2], mcPts.headL[0], mcPts.headL[1], mcPts.headL[2], 0.24);
+      setRope(mtPts.clewR[0], mtPts.clewR[1], mtPts.clewR[2], mcPts.headR[0], mcPts.headR[1], mcPts.headR[2], 0.24);
     }
     if (spritHoist > 0.05) {
-      setRope(spPts.clewL[0], spPts.clewL[1], spPts.clewL[2], -1.65, 2.95, -7.85, 0.55);
-      setRope(spPts.clewR[0], spPts.clewR[1], spPts.clewR[2], 1.65, 2.95, -7.85, 0.55);
+      // Spritsail sheets lead cleanly back to the forecastle rail (never floating in mid-air!)
+      setRope(spPts.clewL[0], spPts.clewL[1], spPts.clewL[2], -1.32, 3.15, -6.55, 0.26);
+      setRope(spPts.clewR[0], spPts.clewR[1], spPts.clewR[2], 1.32, 3.15, -6.55, 0.26);
     }
     if (lateenHoist > 0.05) {
-      setRope(mizClew[0], mizClew[1], mizClew[2], 0.0, 4.65, 8.75, 0.60);
+      setRope(mizClew[0], mizClew[1], mizClew[2], 0.0, 4.75, 8.65, 0.28);
     }
     for (let i = rIdx; i < this.tallShipRopes.length; i++) this.tallShipRopes[i].visible = false;
 

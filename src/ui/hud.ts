@@ -455,7 +455,7 @@ export class NauticalHud {
             <div class="weather-header">
               <span class="weather-title">MÉTÉO &amp; RÉGLAGES</span>
               <div class="header-btns">
-                <button class="icon-btn btn-lang" title="English / Français">EN</button>
+                <button class="icon-btn btn-lang" title="Language: EN / FR / ES">EN</button>
                 <button class="icon-btn btn-pause"></button>
                 <button class="icon-btn btn-chart"></button>
                 <button type="button" class="icon-btn btn-regatta hidden"></button>
@@ -790,6 +790,7 @@ export class NauticalHud {
                 <div class="welcome-lang-switch" role="group" aria-label="Language">
                   <button type="button" data-lang="en">EN</button>
                   <button type="button" data-lang="fr">FR</button>
+                  <button type="button" data-lang="es">ES</button>
                 </div>
                 <button type="button" class="wc-top-btn wc-top-btn-accent btn-wc-controls" aria-expanded="false"></button>
                 <button type="button" class="wc-top-btn btn-wc-settings" aria-expanded="false"></button>
@@ -1197,8 +1198,12 @@ export class NauticalHud {
     this.root.querySelectorAll<HTMLButtonElement>('.welcome-lang-switch button').forEach((b) => {
       b.classList.toggle('active', b.dataset.lang === lang);
     });
-    this.elLangBtn.textContent = lang === 'fr' ? 'EN' : 'FR';
-    this.elLangBtn.title = tr('Switch interface to English', 'Passer l’interface en français');
+    this.elLangBtn.textContent = lang.toUpperCase();
+    this.elLangBtn.title = tr(
+      'Langue : EN / FR / ES (cliquer pour changer)',
+      'Language: EN / FR / ES (click to switch)',
+      'Idioma: EN / FR / ES (clic para cambiar)'
+    );
 
     // Compass card labels
     this.elCompassW.textContent = tr('O', 'W');
@@ -1805,13 +1810,14 @@ export class NauticalHud {
 
   private bindEvents() {
     this.elLangBtn.addEventListener('click', () => {
-      setLang(getLang() === 'fr' ? 'en' : 'fr');
+      const cur = getLang();
+      setLang(cur === 'en' ? 'fr' : cur === 'fr' ? 'es' : 'en');
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('.welcome-lang-switch button').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.dataset.lang;
-        if (next === 'fr' || next === 'en') {
+        if (next === 'en' || next === 'fr' || next === 'es') {
           setLang(next);
         }
       });

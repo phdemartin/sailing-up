@@ -259,6 +259,44 @@ def make_compass_image():
     return img
 
 
+def make_beak_scroll_image():
+    """Generates Duyfken's iconic 1606 Dutch crimson-framed royal-blue & golden baroque scrollwork cheek panel!"""
+    w, h = 512, 96
+    img = bpy.data.images.new(name="DuyfBeakScrollTex", width=w, height=h, alpha=True)
+    px = [0.0] * (w * h * 4)
+    for y in range(h):
+        vf = y / h  # 0 bottom .. 1 top
+        for x in range(w):
+            uf = x / w
+            # Crisp crimson-red top & bottom molding borders
+            if vf < 0.16 or vf > 0.84:
+                r, g, b = (0.76, 0.11, 0.09)
+            elif vf < 0.21 or vf > 0.79:
+                r, g, b = (0.94, 0.78, 0.20)  # Thin golden-yellow inner pinstripe
+            else:
+                # Vivid Dutch royal-blue background
+                r, g, b = (0.12, 0.30, 0.66)
+                # Flowing golden baroque acanthus scrollwork wave + curling volutes
+                ny = (vf - 0.50) / 0.29  # -1..+1 inside blue panel
+                wave1 = 0.55 * math.sin(uf * math.pi * 14.0)
+                wave2 = 0.45 * math.cos(uf * math.pi * 28.0 + 0.6)
+                d_scroll = min(abs(ny - wave1), abs(ny + wave2 * 0.85))
+                if d_scroll < 0.18:
+                    r, g, b = (0.95, 0.78, 0.18)  # Bright gold-leaf scroll vines
+                # Crimson & gold baroque medallions spaced along the board
+                for mx in (0.18, 0.46, 0.74):
+                    dm = math.hypot((uf - mx) * 14.0, ny * 1.15)
+                    if dm < 0.52:
+                        r, g, b = (0.68, 0.10, 0.08)
+                    elif dm < 0.70:
+                        r, g, b = (0.95, 0.78, 0.18)
+            idx = (y * w + x) * 4
+            px[idx], px[idx + 1], px[idx + 2], px[idx + 3] = r, g, b, 1.0
+    img.pixels.foreach_set(px)
+    img.pack()
+    return img
+
+
 def make_duyfken_materials():
     # Warm sunlit golden-honey oiled Dutch oak matching real Duyfken Photo 2!
     oak_img = make_plank_image(
@@ -274,6 +312,7 @@ def make_duyfken_materials():
     frieze_img = make_dutch_frieze_image()
     escutcheon_img = make_escutcheon_image()
     dove_img = make_dove_arch_image()
+    beak_scroll_img = make_beak_scroll_image()
     spruce_img = make_plank_image(
         "DuyfSpruceTex", 256, 256,
         base_rgb=(0.56, 0.37, 0.18), seam_rgb=(0.36, 0.22, 0.10),
@@ -284,8 +323,8 @@ def make_duyfken_materials():
     mats = {}
     mats["oak_hull"] = th.make_mat("DuyfOakHull", (0.62, 0.42, 0.21, 1.0), roughness=0.60, image=oak_img)
     mats["oak_dark"] = th.make_mat("DuyfOakDark", (0.24, 0.145, 0.075, 1.0), roughness=0.68)
-    # Historically authentic 17th-century Dutch white-tallow ("wit") antifouling bottom (Photo 1 & 4!)
-    mats["antifoul"] = th.make_mat("DuyfAntifoul", (0.85, 0.83, 0.77, 1.0), roughness=0.72)
+    # Rich dark tarred bronze-brown underwater hull below waterline (natural maritime contrast against deep blue sea!)
+    mats["antifoul"] = th.make_mat("DuyfAntifoul", (0.22, 0.145, 0.095, 1.0), roughness=0.64)
     mats["tar_wale"] = th.make_mat("DuyfTarWale", (0.14, 0.088, 0.048, 1.0), roughness=0.66)
     mats["dutch_frieze"] = th.make_mat("DuyfDutchFrieze", (0.95, 0.95, 0.95, 1.0), roughness=0.52, image=frieze_img)
     mats["escutcheon"] = th.make_mat("DuyfEscutcheon", (0.95, 0.95, 0.95, 1.0), roughness=0.48, image=escutcheon_img)
@@ -293,6 +332,11 @@ def make_duyfken_materials():
     mats["dutch_green"] = th.make_mat("DuyfDutchGreen", (0.14, 0.28, 0.18, 1.0), roughness=0.58)
     mats["dutch_ochre"] = th.make_mat("DuyfDutchOchre", (0.76, 0.56, 0.20, 1.0), roughness=0.42, metallic=0.22)
     mats["dutch_red"] = th.make_mat("DuyfDutchRed", (0.52, 0.095, 0.068, 1.0), roughness=0.56)
+    mats["beak_red"] = th.make_mat("DuyfBeakRed", (0.74, 0.11, 0.09, 1.0), roughness=0.42)
+    mats["beak_gold"] = th.make_mat("DuyfBeakGold", (0.95, 0.78, 0.18, 1.0), roughness=0.34, metallic=0.35)
+    mats["beak_scroll"] = th.make_mat("DuyfBeakScroll", (0.95, 0.95, 0.95, 1.0), roughness=0.42, image=beak_scroll_img)
+    mats["lion_red"] = th.make_mat("DuyfLionRed", (0.64, 0.10, 0.08, 1.0), roughness=0.48)
+    mats["ivory_white"] = th.make_mat("DuyfIvoryWhite", (0.95, 0.93, 0.88, 1.0), roughness=0.40)
     mats["deck_plank"] = th.make_mat("DuyfDeckPlank", (0.56, 0.43, 0.27, 1.0), roughness=0.70, image=deck_img)
     mats["spruce"] = th.make_mat("DuyfSpruce", (0.52, 0.34, 0.16, 1.0), roughness=0.48, image=spruce_img)
     mats["rigging"] = th.make_mat("DuyfRigging", (0.08, 0.07, 0.058, 1.0), roughness=0.80)
@@ -653,6 +697,41 @@ def build_duyfken_hull(mats):
     fc_obj.data.materials.append(mats["tar_wale"])
     bpy.context.collection.objects.link(fc_obj)
 
+    # Projecting oak caprail ("main courante") along the top of the Forecastle bulwark (y in [3.35..7.45])
+    # so the sweeping crimson-and-gold beakhead upper rail lands SOLIDLY underneath it!
+    for side_idx, side in enumerate((-1, 1)):
+        cap_pts = []
+        for i, yy in enumerate(fc_ys):
+            frac = i / fc_steps
+            z_bot = duyf_sheer_z(yy) - 0.04
+            z_top = z_bot + 0.68 + 0.14 * frac
+            t_h = max(0.0, min(1.0, (yy - Y_STERN) / (Y_BOW - Y_STERN)))
+            kz_h = duyf_keel_z(t_h)
+            u_top = 1.0 + (z_top - z_bot) / max(1.0, z_bot - kz_h)
+            w_top = duyf_hull_w(yy, u_top)
+            cap_pts.append((side * (w_top + 0.01), yy, z_top + 0.02))
+        bm_cap = bmesh.new()
+        rings_c = []
+        for px, py, pz in cap_pts:
+            rings_c.append([
+                bm_cap.verts.new((px - 0.10, py, pz - 0.055)),
+                bm_cap.verts.new((px + 0.10, py, pz - 0.055)),
+                bm_cap.verts.new((px + 0.10, py, pz + 0.055)),
+                bm_cap.verts.new((px - 0.10, py, pz + 0.055)),
+            ])
+        for i in range(len(rings_c) - 1):
+            r0, r1 = rings_c[i], rings_c[i + 1]
+            for m in range(4):
+                mn = (m + 1) % 4
+                bm_cap.faces.new((r0[m], r1[m], r1[mn], r0[mn]))
+        bmesh.ops.recalc_face_normals(bm_cap, faces=bm_cap.faces)
+        cm = bpy.data.meshes.new(f"ForeCastleCaprail_{side_idx}_Mesh")
+        bm_cap.to_mesh(cm)
+        bm_cap.free()
+        co = bpy.data.objects.new(f"ForeCastleCaprail_{side_idx}", cm)
+        co.data.materials.append(mats["oak_dark"])
+        bpy.context.collection.objects.link(co)
+
     # Inner bulwark lining (deep Dutch red)
     bm_in = bmesh.new()
     for side in (-1, 1):
@@ -690,7 +769,7 @@ def build_duyfken_hull(mats):
 
     # External timber keel, stempost & sternpost
     make_smooth_spar("MainKeel", (0, -8.35, -2.20), (0, 6.20, -2.20), 0.24, 0.24, mats["antifoul"], segments=10)
-    make_smooth_spar("StemPost", (0, 6.20, -2.05), (0, 8.55, 3.05), 0.22, 0.16, mats["oak_dark"], segments=10)
+    make_smooth_spar("StemPost", (0, 6.20, -2.05), (0, 8.80, 3.68), 0.22, 0.16, mats["oak_dark"], segments=10)
     make_smooth_spar("SternPost", (0, -8.35, -2.10), (0, -8.82, 2.35), 0.22, 0.18, mats["oak_dark"], segments=10)
 
     # 3 SOLID UV-Mapped Planked Wooden Decks
@@ -874,11 +953,228 @@ def build_duyfken_hull(mats):
                 0.080, 0.052, mats["brass"], segments=12,
             )
 
-    # Graceful curved Dutch Beakhead (Galion) with red/gold figurehead scroll
-    make_smooth_spar("BeakheadKnee", (0, 8.15, 1.95), (0, 10.95, 3.45), 0.22, 0.085, mats["dutch_ochre"], segments=12)
-    make_smooth_spar("BeakheadScroll", (0, 10.65, 3.30), (0, 11.25, 3.92), 0.12, 0.055, mats["dutch_red"], segments=10)
-    make_smooth_spar("BeakheadRailL", (-0.75, 7.95, 2.85), (-0.14, 10.80, 3.55), 0.075, 0.048, mats["oak_dark"], segments=10)
-    make_smooth_spar("BeakheadRailR", (0.75, 7.95, 2.85), (0.14, 10.80, 3.55), 0.075, 0.048, mats["oak_dark"], segments=10)
+    # =========================================================================
+    # ICONIC 1606 DUTCH BEAKHEAD ("GALJOEN") & RED LION FIGUREHEAD ("RODE LEEUW")
+    # Faithful to Western Australia Duyfken replica photos:
+    #   1. Solid sculpted curved dark-oak cutwater / knee of the head starting low at waterline
+    #   2. Twin curved crimson-framed Royal-Blue & Gold Baroque Scrollwork cheek boards
+    #   3. Twin sweeping S-curved crimson-red upper headrails with bright gold center pinstripe
+    #   4. Curved dark-oak vertical head-timbers (ribs) & slatted beakhead grating platform
+    #   5. Sculpted 3D Crimson-Red Dutch Lion Figurehead mounted on a bright Golden Scroll backing!
+    # =========================================================================
+    def add_swept_beam(name, pts, half_w_x, half_h_z, mat):
+        bm_b = bmesh.new()
+        rings = []
+        for px, py, pz in pts:
+            rings.append([
+                bm_b.verts.new((px - half_w_x, py, pz - half_h_z)),
+                bm_b.verts.new((px + half_w_x, py, pz - half_h_z)),
+                bm_b.verts.new((px + half_w_x, py, pz + half_h_z)),
+                bm_b.verts.new((px - half_w_x, py, pz + half_h_z)),
+            ])
+        for k in range(len(rings) - 1):
+            r0, r1 = rings[k], rings[k + 1]
+            for m in range(4):
+                mn = (m + 1) % 4
+                bm_b.faces.new((r0[m], r1[m], r1[mn], r0[mn]))
+        bm_b.faces.new((rings[0][0], rings[0][3], rings[0][2], rings[0][1]))
+        bm_b.faces.new((rings[-1][0], rings[-1][1], rings[-1][2], rings[-1][3]))
+        bmesh.ops.recalc_face_normals(bm_b, faces=bm_b.faces)
+        msh = bpy.data.meshes.new(name + "Mesh")
+        bm_b.to_mesh(msh)
+        bm_b.free()
+        ob = bpy.data.objects.new(name, msh)
+        ob.data.materials.append(mat)
+        bpy.context.collection.objects.link(ob)
+        return smooth_obj(ob)
+
+    # 1. SLIM, GRACEFUL Curved Dark-Oak Cutwater / Knee of the Head (tightly hugging the underside of the scroll board!)
+    # Matches Duyfken replica photo: slender curved dark-oak timber beneath the red/blue/gold board,
+    # leaving the space between the lower scroll board and upper crimson headrail 100% OPEN!
+    n_bk = 16
+    cw_top_pts = []
+    cw_bot_pts = []
+    for k in range(n_bk + 1):
+        f = k / n_bk
+        # Smooth upward concave sweep from stem (y=7.55, z=1.78) to figurehead foot (y=11.15, z=3.68)
+        py = 7.55 + 3.60 * f
+        pz_top = 1.78 + 1.90 * (f ** 1.38)
+        # Slim underside: ~0.78m deep where it meets the oak stempost, tapering gracefully to 0.14m at the tip!
+        depth_here = 0.82 * ((1.0 - f) ** 1.65) + 0.12
+        pz_bot = pz_top - depth_here
+        cw_top_pts.append((py, pz_top))
+        cw_bot_pts.append((py, pz_bot))
+
+    bm_cw = bmesh.new()
+    cw_l, cw_r = [], []
+    for k in range(n_bk + 1):
+        f = k / n_bk
+        py, z_t = cw_top_pts[k]
+        _, z_b = cw_bot_pts[k]
+        # Narrow, sleek timber width (wider at stempost, slim at prow tip)
+        w_t = 0.24 * ((1.0 - f) ** 0.7) + 0.08
+        w_b = 0.16 * ((1.0 - f) ** 0.7) + 0.05
+        cw_l.append((bm_cw.verts.new((-w_t, py, z_t)), bm_cw.verts.new((-w_b, py, z_b))))
+        cw_r.append((bm_cw.verts.new((w_t, py, z_t)), bm_cw.verts.new((w_b, py, z_b))))
+    for k in range(n_bk):
+        bm_cw.faces.new((cw_l[k][0], cw_l[k + 1][0], cw_l[k + 1][1], cw_l[k][1]))
+        bm_cw.faces.new((cw_r[k][0], cw_r[k][1], cw_r[k + 1][1], cw_r[k + 1][0]))
+        bm_cw.faces.new((cw_l[k][1], cw_l[k + 1][1], cw_r[k + 1][1], cw_r[k][1]))
+        bm_cw.faces.new((cw_l[k][0], cw_r[k][0], cw_r[k + 1][0], cw_l[k + 1][0]))
+    bm_cw.faces.new((cw_l[-1][0], cw_l[-1][1], cw_r[-1][1], cw_r[-1][0]))
+    bmesh.ops.recalc_face_normals(bm_cw, faces=bm_cw.faces)
+    cw_msh = bpy.data.meshes.new("DuyfCutwaterKneeMesh")
+    bm_cw.to_mesh(cw_msh)
+    bm_cw.free()
+    cw_obj = bpy.data.objects.new("DuyfCutwaterKnee", cw_msh)
+    cw_obj.data.materials.append(mats["oak_dark"])
+    bpy.context.collection.objects.link(cw_obj)
+    smooth_obj(cw_obj)
+
+    # Small curved timber bobstay cleat beneath the knee (visible right under the middle of the scroll board in Photo 2!)
+    add_box("BeakBobstayCleat", (0.0, 9.45, 2.02), (0.14, 0.42, 0.24), mats["oak_dark"], rot=(0.55, 0.0, 0.0))
+
+    # 2. Twin Curved Crimson-Framed Royal-Blue & Gold Scrollwork Cheek Boards + Sinusoidal Crimson/Gold Upper Headrails!
+    # Compute exact Forecastle caprail (w, z) at y_fc_join = 6.55 so the upper headrail seats SOLIDLY under the caprail!
+    y_fc_join = 6.55
+    frac_fc = (y_fc_join - 3.35) / (7.45 - 3.35)
+    z_fc_bot = duyf_sheer_z(y_fc_join) - 0.04
+    z_fc_top = z_fc_bot + 0.68 + 0.14 * frac_fc
+    t_fc = (y_fc_join - Y_STERN) / (Y_BOW - Y_STERN)
+    u_fc_top = 1.0 + (z_fc_top - z_fc_bot) / max(1.0, z_fc_bot - duyf_keel_z(t_fc))
+    w_fc_top = duyf_hull_w(y_fc_join, u_fc_top)
+
+    # Compute exact hull cheek width at y_lo_join = 7.25 so the lower scroll board embeds solidly into the oak hull!
+    y_lo_join = 7.25
+    t_lo = (y_lo_join - Y_STERN) / (Y_BOW - Y_STERN)
+    u_lo = (1.96 - duyf_keel_z(t_lo)) / max(1.0, duyf_sheer_z(y_lo_join) - duyf_keel_z(t_lo))
+    w_lo_join = duyf_hull_w(y_lo_join, u_lo) - 0.04
+
+    for side in (-1, 1):
+        low_bot, low_top = [], []
+        upp_rail, upp_gold = [], []
+        for k in range(n_bk + 1):
+            f = k / n_bk
+            # Lower blue-and-gold scrollwork board embeds cleanly into the oak bow cheek at y=7.25!
+            py_l = y_lo_join + (11.17 - y_lo_join) * f
+            px_l = side * (w_lo_join * ((1.0 - f) ** 1.35) + 0.13)
+            pz_l = 1.96 + 1.88 * (f ** 1.38)
+            board_h = 0.30 * (1.0 - 0.34 * f)
+            low_bot.append((px_l, py_l, pz_l - board_h * 0.5))
+            low_top.append((px_l, py_l, pz_l + board_h * 0.5))
+
+            # Iconic SINUSOIDAL S-curved Crimson Upper Headrail with bright Gold stripe:
+            # Embeds SOLIDLY directly underneath the ForeCastleCaprail (z_fc_top - 0.08, x = w_fc_top - 0.05)!
+            py_u = y_fc_join + (11.18 - y_fc_join) * f
+            px_u = side * ((w_fc_top - 0.04) * ((1.0 - f) ** 1.25) + 0.14)
+            z_fc_join = z_fc_top - 0.08
+            if f < 0.34:
+                u_s = f / 0.34
+                s_blend = u_s * u_s * (3.0 - 2.0 * u_s)
+                pz_u = z_fc_join * (1.0 - s_blend) + 2.66 * s_blend
+            else:
+                u_r = (f - 0.34) / 0.66
+                pz_u = 2.66 + 1.48 * (u_r ** 1.55)
+            upp_rail.append((px_u, py_u, pz_u))
+            upp_gold.append((px_u + side * 0.032, py_u, pz_u))
+
+        # UV-mapped curved Royal-Blue & Gold Baroque Scrollwork Board (100% proud & visible end-to-end!)
+        bm_sb = bmesh.new()
+        uv_sb = bm_sb.loops.layers.uv.new("UVMap")
+        vb_list, vt_list = [], []
+        for k in range(n_bk + 1):
+            vb_list.append(bm_sb.verts.new(low_bot[k]))
+            vt_list.append(bm_sb.verts.new(low_top[k]))
+        for k in range(n_bk):
+            u0, u1 = k / n_bk, (k + 1) / n_bk
+            if side > 0:
+                f_sb = bm_sb.faces.new((vb_list[k], vb_list[k + 1], vt_list[k + 1], vt_list[k]))
+                uvs = ((u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0))
+            else:
+                f_sb = bm_sb.faces.new((vb_list[k], vt_list[k], vt_list[k + 1], vb_list[k + 1]))
+                uvs = ((u0, 0.0), (u0, 1.0), (u1, 1.0), (u1, 0.0))
+            for loop, uv in zip(f_sb.loops, uvs):
+                loop[uv_sb].uv = uv
+        bmesh.ops.recalc_face_normals(bm_sb, faces=bm_sb.faces)
+        sb_msh = bpy.data.meshes.new(f"DuyfBeakScrollBoard_{side}_Mesh")
+        bm_sb.to_mesh(sb_msh)
+        bm_sb.free()
+        sb_obj = bpy.data.objects.new(f"DuyfBeakScrollBoard_{side}", sb_msh)
+        sb_obj.data.materials.append(mats["beak_scroll"])
+        bpy.context.collection.objects.link(sb_obj)
+        smooth_obj(sb_obj)
+
+        # Projecting crimson-red top & bottom frame rails along the scrollwork board
+        add_swept_beam(f"DuyfBeakLowerRedBot_{side}", low_bot, 0.048, 0.042, mats["beak_red"])
+        add_swept_beam(f"DuyfBeakLowerRedTop_{side}", low_top, 0.048, 0.042, mats["beak_red"])
+
+        # Sweeping Sinusoidal Crimson-Red Upper Headrail + Bright Gold Center Pinstripe!
+        add_swept_beam(f"DuyfUpperHeadrailRed_{side}", upp_rail, 0.056, 0.074, mats["beak_red"])
+        add_swept_beam(f"DuyfUpperHeadrailGold_{side}", upp_gold, 0.036, 0.024, mats["beak_gold"])
+
+        # 6 Crisp Slightly Forward-Raked Dark-Oak Vertical Head-Timbers (ribs) in the OPEN bay between scroll board & upper rail!
+        for k in (3, 5, 7, 9, 11, 13):
+            p_lo = low_top[k]
+            p_hi = upp_rail[min(n_bk, k + 1)]
+            make_smooth_spar(
+                f"DuyfBeakRib_{side}_{k}",
+                (p_lo[0] * 0.96, p_lo[1], p_lo[2]),
+                (p_hi[0] * 0.96, p_hi[1], p_hi[2]),
+                0.042, 0.036, mats["oak_dark"], segments=6,
+            )
+
+    # Slatted dark-oak beakhead grating deck inside the galjoen + rope gammoning lashings around bowsprit
+    for g_idx in range(6):
+        gf = 0.14 + 0.68 * (g_idx / 5.0)
+        gy = 7.75 + 2.75 * gf
+        gz = 2.30 + 0.95 * (gf ** 1.3)
+        gw = 1.48 * (1.0 - 0.74 * gf)
+        add_box(f"BeakGratingBar_{g_idx}", (0.0, gy, gz), (gw, 0.11, 0.045), mats["oak_dark"])
+    for gam_i in range(4):
+        gy_g = 9.00 + gam_i * 0.12
+        gz_g = 2.68 + gam_i * 0.08
+        make_smooth_spar(f"GammonLash_{gam_i}", (0.0, gy_g, gz_g - 0.25), (0.0, gy_g - 0.18, gz_g + 0.95), 0.028, 0.028, mats["rigging"], segments=6)
+
+    # 3. COMPACT, PROUD SCULPTED 3D DUTCH RED LION FIGUREHEAD ("RODE LEEUW") FLUSH ON THE PROW TIP (Photos 2 & 3!)
+    # Slender carved golden-yellow scroll backing directly joining the tips of the upper & lower rails (ZERO gap!)
+    scroll_pts = [
+        (0.0, 11.02, 3.60),
+        (0.0, 11.20, 3.68),
+        (0.0, 11.30, 3.92),
+        (0.0, 11.26, 4.18),
+        (0.0, 11.14, 4.34),
+    ]
+    add_swept_beam("LionGoldenScrollBack", scroll_pts, 0.11, 0.08, mats["beak_gold"])
+    # Slender upper & lower golden volute curls (realistic proportions, NOT giant barrels!)
+    for v_name, v_loc, v_rad in (("TopVolute", (0.0, 11.14, 4.36), 0.105), ("BotVolute", (0.0, 11.18, 3.62), 0.095)):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=v_rad, depth=0.22, location=v_loc, rotation=(0.0, math.radians(90.0), 0.0))
+        vol = bpy.context.active_object
+        vol.name = f"LionGold{v_name}"
+        vol.data.materials.append(mats["beak_gold"])
+        smooth_obj(vol)
+
+    # Sculpted Crimson-Red Rampant Dutch Lion tightly hugging the golden scroll at the prow!
+    def add_lion_ellipsoid(lname, loc, scale, mat, rot=(0.0, 0.0, 0.0)):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=1.0, location=loc, rotation=rot)
+        ob = bpy.context.active_object
+        ob.name = lname
+        ob.scale = scale
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        ob.data.materials.append(mat)
+        return smooth_obj(ob)
+
+    add_lion_ellipsoid("LionTorso", (0.0, 11.34, 3.94), (0.14, 0.16, 0.25), mats["lion_red"], rot=(0.24, 0.0, 0.0))
+    add_lion_ellipsoid("LionMane", (0.0, 11.36, 4.18), (0.19, 0.18, 0.20), mats["lion_red"], rot=(0.18, 0.0, 0.0))
+    add_lion_ellipsoid("LionHead", (0.0, 11.49, 4.22), (0.14, 0.15, 0.13), mats["lion_red"])
+    add_lion_ellipsoid("LionSnout", (0.0, 11.61, 4.19), (0.085, 0.08, 0.065), mats["lion_red"])
+    add_box("LionMouthDark", (0.0, 11.65, 4.15), (0.085, 0.04, 0.04), mats["oak_dark"])
+    for fx in (-0.025, 0.025):
+        add_box(f"LionFang_{fx:.3f}", (fx, 11.67, 4.16), (0.016, 0.018, 0.028), mats["ivory_white"])
+    for side in (-1, 1):
+        make_smooth_spar(f"LionForeArm_{side}", (side * 0.11, 11.35, 4.12), (side * 0.14, 11.54, 4.02), 0.060, 0.048, mats["lion_red"], segments=10)
+        add_lion_ellipsoid(f"LionForePaw_{side}", (side * 0.13, 11.57, 3.99), (0.052, 0.060, 0.045), mats["lion_red"])
+        make_smooth_spar(f"LionHindLeg_{side}", (side * 0.10, 11.30, 3.78), (side * 0.10, 11.34, 3.60), 0.068, 0.046, mats["lion_red"], segments=10)
+        add_lion_ellipsoid(f"LionHindPaw_{side}", (side * 0.10, 11.37, 3.59), (0.050, 0.062, 0.040), mats["lion_red"])
 
     # External chainwales (porte-haubans) seated FLUSH on the hull directly underneath each shroud bank!
     fore_cw_x = duyf_hull_w(4.45, 0.78) + 0.16
@@ -905,8 +1201,11 @@ def build_duyfken_rigging(mats):
     # Steep bowsprit + signature 17th-century vertical Bowsprit Jackstaff at its tip!
     make_smooth_spar("Bowsprit", (0, 6.80, 2.55), (0, 14.35, 7.05), 0.19, 0.095, mats["spruce"], segments=16)
     make_smooth_spar("BowspritJackstaff", (0, 14.15, 6.85), (0, 14.20, 9.65), 0.045, 0.025, mats["spruce"], segments=10)
-    add_box("CatheadPort", (-1.85, 7.35, 2.95), (0.85, 0.22, 0.22), mats["oak_dark"])
-    add_box("CatheadStbd", (1.85, 7.35, 2.95), (0.85, 0.22, 0.22), mats["oak_dark"])
+    # Catheads seated SOLIDLY inside the forecastle bulwark and projecting cleanly outward!
+    cat_y = 6.35
+    cat_w = duyf_hull_w(cat_y, 0.96)
+    add_box("CatheadPort", (-(cat_w + 0.08), cat_y, 2.86), (0.95, 0.20, 0.20), mats["oak_dark"], rot=(0.0, 0.0, -0.18))
+    add_box("CatheadStbd", ((cat_w + 0.08), cat_y, 2.86), (0.95, 0.20, 0.20), mats["oak_dark"], rot=(0.0, 0.0, 0.18))
 
     # Helper for authentic open-rimmed 17th-century Dutch fighting top (trestletrees + slender crow's-nest rim)
     def build_dutch_top(prefix, y_pos, z_pos, radius):

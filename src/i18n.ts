@@ -1,4 +1,6 @@
-export type Lang = 'fr' | 'en';
+import { translateDynamicToEs } from './i18nEs';
+
+export type Lang = 'en' | 'fr' | 'es';
 
 const LANG_STORAGE_KEY = 'tally_ho_lang';
 
@@ -6,6 +8,7 @@ function normalizeLang(val: string | null | undefined): Lang | null {
   if (!val) return null;
   const lower = val.trim().toLowerCase();
   if (lower === 'fr' || lower.startsWith('fr-')) return 'fr';
+  if (lower === 'es' || lower.startsWith('es-')) return 'es';
   if (lower === 'en' || lower.startsWith('en-')) return 'en';
   return null;
 }
@@ -27,12 +30,13 @@ function detectInitialLang(): Lang {
     }
   }
   if (typeof navigator !== 'undefined') {
-    const navLang = navigator.language || (navigator.languages && navigator.languages[0]);
-    if (navLang && navLang.toLowerCase().startsWith('fr')) {
-      return 'fr';
+    const candidates = navigator.languages?.length ? navigator.languages : [navigator.language];
+    for (const raw of candidates) {
+      const detected = normalizeLang(raw);
+      if (detected) return detected;
     }
-    return 'en';
   }
+  // Fallback to English for all other system languages
   return 'en';
 }
 
@@ -44,8 +48,10 @@ function syncDocumentLang(lang: Lang): void {
     document.documentElement.lang = lang;
     document.title =
       lang === 'fr'
-        ? 'Tally Ho — Simulation de Voile Aurique'
-        : 'Tally Ho — Gaff Cutter Sailing Simulator';
+        ? 'Sailing Up — Simulation de Voile Historique'
+        : lang === 'es'
+          ? 'Sailing Up — Simulador de Vela Histórica'
+          : 'Sailing Up — Historic Sailing Simulator';
   }
 }
 
@@ -56,7 +62,7 @@ export function getLang(): Lang {
 }
 
 export function setLang(lang: Lang): void {
-  if (lang !== 'fr' && lang !== 'en') return;
+  if (lang !== 'fr' && lang !== 'en' && lang !== 'es') return;
   if (currentLang === lang) {
     syncDocumentLang(lang);
     return;
@@ -84,8 +90,10 @@ export function onLangChange(cb: (lang: Lang) => void): () => void {
   };
 }
 
-export function tr(fr: string, en: string): string {
-  return currentLang === 'fr' ? fr : en;
+export function tr(fr: string, en: string, es?: string): string {
+  if (currentLang === 'fr') return fr;
+  if (currentLang === 'es') return es ?? translateDynamicToEs(en);
+  return en;
 }
 
 const WIND_CARDINALS_FR = [
@@ -98,10 +106,21 @@ const WIND_CARDINALS_EN = [
   'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
 ];
 
+const WIND_CARDINALS_ES = [
+  'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+  'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO',
+];
+
 export function formatWindCardinal(deg: number): string {
   const norm = ((deg % 360) + 360) % 360;
   const idx = Math.round(norm / 22.5) % 16;
-  return (currentLang === 'fr' ? WIND_CARDINALS_FR : WIND_CARDINALS_EN)[idx];
+  const table =
+    currentLang === 'fr'
+      ? WIND_CARDINALS_FR
+      : currentLang === 'es'
+        ? WIND_CARDINALS_ES
+        : WIND_CARDINALS_EN;
+  return table[idx];
 }
 
 export function formatTimeOfDay(hours: number): string {
@@ -153,7 +172,44 @@ const OBSTACLE_EN_MAP: Record<string, string> = {
   'une bouée': 'a buoy',
 };
 
+const OBSTACLE_ES_MAP: Record<string, string> = {
+  'le ponton': 'el pantalán',
+  'le quai': 'el muelle',
+  'la digue': 'el espigón',
+  'le musoir': 'el morro del muelle',
+  'un bateau au port': 'un barco amarrado',
+  'le quai de Cape Clear': 'el muelle de Cape Clear',
+  'le ponton de Cape Clear': 'el pantalán de Cape Clear',
+  'le Fastnet Rock': 'Fastnet Rock',
+  'Little Fastnet': 'Little Fastnet',
+  'l’épi de Cape Clear': 'el espigón de Cape Clear',
+  'le quai de Crookhaven': 'el muelle de Crookhaven',
+  'le phare de Crookhaven': 'el faro de Crookhaven',
+  'le quai de Baltimore': 'el muelle de Baltimore',
+  'le ponton en bois de Baltimore': 'el pantalán de madera de Baltimore',
+  'le vieux quai de Baltimore': 'el viejo muelle de Baltimore',
+  'la cale RNLI de Baltimore': 'la rampa RNLI de Baltimore',
+  'le quai de Sherkin': 'el muelle de la isla Sherkin',
+  'un récif côtier': 'un arrecife costero',
+  'le quai de Gustavia': 'el muelle de Gustavia',
+  'le ponton de Gustavia': 'el pantalán de Gustavia',
+  'un yacht à Gustavia': 'un yate en el puerto de Gustavia',
+  'un catamaran au port': 'un catamarán en puerto',
+  'le ponton de Corossol': 'el embarcadero de Corossol',
+  'la digue de Marigot': 'el espigón de Marigot',
+  'le quai de Marigot': 'el muelle de Marigot',
+  'le ponton de Grand-Case': 'el muelle de Grand-Case',
+  'le ponton d’Îlet Pinel': 'el embarcadero de Isla Pinel',
+  'le quai de Philipsburg': 'el muelle de Philipsburg',
+  'le quai des paquebots de Pointe Blanche': 'el muelle de cruceros de Pointe Blanche',
+  'le paquebot de croisière': 'el crucero',
+  'la bouée d’amarrage': 'la boya de amarre',
+  'une bouée de chenal': 'una boya de canal',
+  'une bouée': 'una boya',
+};
+
 export function localizeObstacleLabel(label: string): string {
   if (currentLang === 'fr') return label;
+  if (currentLang === 'es') return OBSTACLE_ES_MAP[label] ?? OBSTACLE_EN_MAP[label] ?? label;
   return OBSTACLE_EN_MAP[label] ?? label;
 }
