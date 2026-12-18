@@ -96,6 +96,7 @@ export class TallyHoBoat {
   private propellerObj: THREE.Object3D | null = null;
   private helmHandGroup: THREE.Object3D | null = null;
   private helmWheelPivot: THREE.Object3D | null = null;
+  private whipstaffPivot: THREE.Object3D | null = null;
   private boomPivot: THREE.Object3D | null = null;
   private gaffPivot: THREE.Object3D | null = null;
   private foreBoomPivot: THREE.Object3D | null = null;
@@ -213,6 +214,10 @@ export class TallyHoBoat {
   private sternLanternLight: THREE.PointLight | null = null;
   private victoryGuns: Array<{ obj: THREE.Object3D; deck: 'Low' | 'Mid' | 'Upp'; side: number; baseX: number }> = [];
   private victoryGunLids: Array<{ obj: THREE.Object3D; deck: 'Low' | 'Mid' | 'Upp'; side: number; baseX: number; baseY: number }> = [];
+  private duyfGuns: Array<{ obj: THREE.Object3D; side: number; baseX: number }> = [];
+  private duyfGunLids: Array<{ obj: THREE.Object3D; side: number }> = [];
+  private duyfCannonsDeployed = false;
+  private duyfCannonDeployFrac = 0; // 0 = closed/inboard, 1 = open/run-out
   private gunportCloseFrac: Record<'Low' | 'Mid' | 'Upp', number> = { Low: 0, Mid: 0, Upp: 0 };
   private outerBowspritStays: THREE.Object3D[] = [];
   private portTellMat!: THREE.MeshStandardMaterial;
@@ -342,6 +347,7 @@ export class TallyHoBoat {
     this.propellerObj = null;
     this.helmHandGroup = null;
     this.helmWheelPivot = null;
+    this.whipstaffPivot = null;
     this.boomPivot = null;
     this.gaffPivot = null;
     this.foreBoomPivot = null;
@@ -401,6 +407,10 @@ export class TallyHoBoat {
     }
     this.victoryGuns = [];
     this.victoryGunLids = [];
+    this.duyfGuns = [];
+    this.duyfGunLids = [];
+    this.duyfCannonsDeployed = false;
+    this.duyfCannonDeployFrac = 0;
     this.gunportCloseFrac = { Low: 0, Mid: 0, Upp: 0 };
     this.outerBowspritStays = [];
   }
@@ -646,7 +656,19 @@ export class TallyHoBoat {
       }
       if (obj.name === 'PropellerAssembly') this.propellerObj = obj;
       if (obj.name === 'HelmHandGroup') this.helmHandGroup = obj;
+      if (this.boatId === 'duyfken') {
+        const dgm = /^DuyfGun_(-?1)_(\d+)$/.exec(obj.name);
+        if (dgm) {
+          this.duyfGuns.push({ obj, side: Number(dgm[1]), baseX: obj.position.x });
+        } else {
+          const dlm = /^DuyfGPLid_(-?1)_(\d+)$/.exec(obj.name);
+          if (dlm) {
+            this.duyfGunLids.push({ obj, side: Number(dlm[1]) });
+          }
+        }
+      }
       if (obj.name === 'HelmWheelPivot') this.helmWheelPivot = obj;
+      if (obj.name === 'WhipstaffPivot') this.whipstaffPivot = obj;
       if (obj.name === 'BoomPivot') this.boomPivot = obj;
       if (obj.name === 'GaffPivot') this.gaffPivot = obj;
       if (obj.name === 'ForeBoomPivot') this.foreBoomPivot = obj;
@@ -829,6 +851,10 @@ export class TallyHoBoat {
     }
     this.victoryGuns = [];
     this.victoryGunLids = [];
+    this.duyfGuns = [];
+    this.duyfGunLids = [];
+    this.duyfCannonsDeployed = false;
+    this.duyfCannonDeployFrac = 0;
     this.gunportCloseFrac = { Low: 0, Mid: 0, Upp: 0 };
     this.outerBowspritStays = [];
     for (const sp of [
@@ -2086,6 +2112,10 @@ export class TallyHoBoat {
     if (this.helmWheelPivot) {
       this.helmWheelPivot.rotation.z = -p.rudderAngle * 3.8;
     }
+    if (this.whipstaffPivot) {
+      // Authentic 1606 whipstaff ("kolderstok"): pushing top of staff to port turns rudder to starboard!
+      this.whipstaffPivot.rotation.z = -p.rudderAngle * 0.72;
+    }
 
     // 2. Spin Bronze Cockpit Winches when trimming/easing sheets!
     if (Math.abs(p.sheetRate) > 0.01) {
@@ -2837,6 +2867,31 @@ export class TallyHoBoat {
         lid.obj.position.x = hingeX + lid.side * 0.31 * Math.cos(theta) - lid.side * 0.03 * swing;
         lid.obj.position.y = hingeY - 0.38 * Math.sin(theta);
         lid.obj.rotation.z = -lid.side * theta;
+      }
+    }
+
+    // Duyfken 1606 interactive cannons: closed by default, click any gunport/cannon to deploy/stow,
+    // and automatically run in & close lids in heavy wind/heel so water never floods the gun deck!
+    if (this.boatId === 'duyfken' && (this.duyfGuns.length > 0 || this.duyfGunLids.length > 0)) {
+      const heelDeg = (Math.abs(this.hullGroup.rotation.z) * 180) / Math.PI;
+      const windKts = p.trueWindSpeedKts;
+      const heavyWeather = windKts >= 20 || heelDeg >= 8.0;
+      const targetDeploy = this.duyfCannonsDeployed && !heavyWeather ? 1 : 0;
+      const animStep = Math.min(1, dt * 1.15);
+      if (Math.abs(targetDeploy - this.duyfCannonDeployFrac) > 0.001) {
+        this.duyfCannonDeployFrac +=
+          Math.sign(targetDeploy - this.duyfCannonDeployFrac) *
+          Math.min(Math.abs(targetDeploy - this.duyfCannonDeployFrac), animStep);
+      }
+      // Step 1 (0.00 -> 0.62): top-hinged lids swing open 95 deg; Step 2 (0.35 -> 1.00): wheeled bronze cannons roll out!
+      const lidOpen = THREE.MathUtils.smoothstep(this.duyfCannonDeployFrac, 0.0, 0.62);
+      const gunOut = THREE.MathUtils.smoothstep(this.duyfCannonDeployFrac, 0.35, 1.0);
+      for (const lid of this.duyfGunLids) {
+        lid.obj.rotation.z = lid.side * lidOpen * (Math.PI * 0.54);
+      }
+      for (const g of this.duyfGuns) {
+        // Closed (gunOut=0): pulled 0.68 m inboard clear of closed lid; Deployed (gunOut=1): run out at baseX!
+        g.obj.position.x = g.baseX - g.side * 0.68 * (1.0 - gunOut);
       }
     }
 
@@ -5077,6 +5132,20 @@ export class TallyHoBoat {
         targets.push(def.spareHandle);
       }
     }
+    if (this.boatId === 'duyfken') {
+      for (const lid of this.duyfGunLids) {
+        lid.obj.traverse((child) => {
+          child.userData.sailKey = 'duyf_cannons';
+        });
+        targets.push(lid.obj);
+      }
+      for (const g of this.duyfGuns) {
+        g.obj.traverse((child) => {
+          child.userData.sailKey = 'duyf_cannons';
+        });
+        targets.push(g.obj);
+      }
+    }
     return targets;
   }
 
@@ -5092,6 +5161,19 @@ export class TallyHoBoat {
   }
 
   public getSailInfo(key: string): InteractiveSailInfo | null {
+    if (key === 'duyf_cannons' && this.boatId === 'duyfken') {
+      return {
+        key: 'duyf_cannons',
+        labelFr: 'Canons (sabords)',
+        labelEn: 'Cannons (gunports)',
+        hoist: this.duyfCannonDeployFrac,
+        targetHoist: this.duyfCannonsDeployed ? 1 : 0,
+        overridden: false,
+        areaWeight: 0,
+        heightWeight: 0,
+        foreAftBias: 0,
+      };
+    }
     const def = this.getInteractiveSailDefs().find((d) => d.key === key);
     if (!def) return null;
     const defVal = this.sailLastDefault.get(key) ?? 1;
@@ -5130,6 +5212,10 @@ export class TallyHoBoat {
   }
 
   public toggleSail(key: string): InteractiveSailInfo | null {
+    if (key === 'duyf_cannons' && this.boatId === 'duyfken') {
+      this.duyfCannonsDeployed = !this.duyfCannonsDeployed;
+      return this.getSailInfo('duyf_cannons');
+    }
     if (!this.supportsIndividualSails()) return null;
     const defs = this.getInteractiveSailDefs();
     const found = defs.find((d) => d.key === key);

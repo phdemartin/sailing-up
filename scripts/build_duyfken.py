@@ -23,6 +23,7 @@ import random
 import sys
 import bpy
 import bmesh
+import mathutils
 from mathutils import Vector
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -343,7 +344,10 @@ def make_duyfken_materials():
     mats["rope"] = th.make_mat("DuyfRope", (0.52, 0.42, 0.27, 1.0), roughness=0.88)
     mats["iron"] = th.make_mat("DuyfIron", (0.12, 0.13, 0.14, 1.0), roughness=0.44, metallic=0.84)
     mats["brass"] = th.make_mat("DuyfBrass", (0.80, 0.62, 0.24, 1.0), roughness=0.26, metallic=0.88)
-    mats["lantern_glow"] = th.make_mat("DuyfLanternGlow", (1.0, 0.86, 0.48, 1.0), roughness=0.18, metallic=0.05)
+    mats["lantern_glow"] = th.make_mat("DuyfLanternGlow", (0.94, 0.80, 0.52, 1.0), roughness=0.28, metallic=0.04)
+    mats["bronze_verdigris"] = th.make_mat("DuyfBronzeVerdigris", (0.28, 0.58, 0.49, 1.0), roughness=0.42, metallic=0.38)
+    mats["cannon_iron"] = th.make_mat("DuyfCannonIron", (0.075, 0.080, 0.086, 1.0), roughness=0.64, metallic=0.42)
+    mats["copper_patina"] = th.make_mat("DuyfCopperPatina", (0.44, 0.35, 0.31, 1.0), roughness=0.48, metallic=0.55)
     mats["cabin_glass"] = th.make_mat("DuyfCabinGlass", (0.08, 0.15, 0.19, 1.0), roughness=0.12, metallic=0.62)
     mats["compass_card"] = th.make_mat("DuyfCompassCard", (0.92, 0.86, 0.72, 1.0), roughness=0.30, image=compass_img)
     return mats
@@ -767,40 +771,111 @@ def build_duyfken_hull(mats):
     add_curved_strake("UpperWale", 0.72, 0.070, 0.11, mats["oak_dark"])
     add_curved_strake("MainSheerRail", 0.99, 0.085, 0.13, mats["oak_dark"])
 
-    # External timber keel, stempost & sternpost
-    make_smooth_spar("MainKeel", (0, -8.35, -2.20), (0, 6.20, -2.20), 0.24, 0.24, mats["antifoul"], segments=10)
-    make_smooth_spar("StemPost", (0, 6.20, -2.05), (0, 8.80, 3.68), 0.22, 0.16, mats["oak_dark"], segments=10)
-    make_smooth_spar("SternPost", (0, -8.35, -2.10), (0, -8.82, 2.35), 0.22, 0.18, mats["oak_dark"], segments=10)
+    # Continuous sculpted external timber keel -> curved forefoot -> stempost (supporting bowsprit) + sternpost!
+    # Built as ONE seamless bmesh timber following duyf_keel_z(t) so there is ZERO notch or detached cylinder!
+    keel_pts = []
+    # Sternpost rising from aft keel heel up to stern counter
+    keel_pts.append((0.0, -8.80, 2.35))
+    keel_pts.append((0.0, -8.55, 0.20))
+    keel_pts.append((0.0, -8.35, -1.95))
+    # Main keel & smoothly curved forefoot following duyf_keel_z(t)
+    for k in range(25):
+        t_k = 0.04 + 0.96 * (k / 24.0)
+        yk = Y_STERN + (Y_BOW - Y_STERN) * t_k
+        zk = duyf_keel_z(t_k) - 0.14 * (1.0 - max(0.0, (t_k - 0.82) / 0.18))
+        keel_pts.append((0.0, yk, zk))
+    # Stempost continuing seamlessly up from bow waterline to cradle the underside of the bowsprit
+    keel_pts.append((0.0, 8.58, 1.85))
+    keel_pts.append((0.0, 8.80, 3.68))
 
-    # 3 SOLID UV-Mapped Planked Wooden Decks
-    def build_solid_deck(name, y0, y1, z_base, sheer_slope=0.0):
+    bm_k = bmesh.new()
+    k_rings = []
+    for idx_k, (kx, ky, kz) in enumerate(keel_pts):
+        # Tangent along keel spine to orient cross-section cleanly around the curved forefoot
+        p_prev = keel_pts[max(0, idx_k - 1)]
+        p_next = keel_pts[min(len(keel_pts) - 1, idx_k + 1)]
+        dy = p_next[1] - p_prev[1]
+        dz = p_next[2] - p_prev[2]
+        dlen = math.hypot(dy, dz) or 1.0
+        # Inward/outward normal in YZ plane
+        ny, nz = -dz / dlen, dy / dlen
+        hw = 0.17 if idx_k < len(keel_pts) - 3 else 0.14
+        hd = 0.18
+        k_rings.append([
+            bm_k.verts.new((-hw, ky - ny * hd, kz - nz * hd)),
+            bm_k.verts.new((hw, ky - ny * hd, kz - nz * hd)),
+            bm_k.verts.new((hw, ky + ny * hd, kz + nz * hd)),
+            bm_k.verts.new((-hw, ky + ny * hd, kz + nz * hd)),
+        ])
+    for idx_k in range(len(k_rings) - 1):
+        r0, r1 = k_rings[idx_k], k_rings[idx_k + 1]
+        for m in range(4):
+            mn = (m + 1) % 4
+            bm_k.faces.new((r0[m], r1[m], r1[mn], r0[mn]))
+    bm_k.faces.new((k_rings[0][0], k_rings[0][3], k_rings[0][2], k_rings[0][1]))
+    bm_k.faces.new((k_rings[-1][0], k_rings[-1][1], k_rings[-1][2], k_rings[-1][3]))
+    bmesh.ops.recalc_face_normals(bm_k, faces=bm_k.faces)
+    km = bpy.data.meshes.new("DuyfContinuousKeelMesh")
+    bm_k.to_mesh(km)
+    bm_k.free()
+    ko = bpy.data.objects.new("DuyfContinuousKeel", km)
+    ko.data.materials.append(mats["antifoul"])
+    bpy.context.collection.objects.link(ko)
+    smooth_obj(ko)
+
+    # 3 SOLID UV-Mapped Planked Wooden Decks (with optional sheer-curve following & rectangular cutout for open whipstaff well!)
+    def build_solid_deck(name, y0, y1, z_base, sheer_slope=0.0, cutout=None, follow_sheer_offset=None):
         bm_d = bmesh.new()
         uv_d = bm_d.loops.layers.uv.new("UVMap")
-        steps = 16
-        row_l, row_r = [], []
-        ws, yvals = [], []
-        for s in range(steps + 1):
-            yy = y0 + (y1 - y0) * (s / steps)
-            t = max(0.0, min(1.0, (yy - Y_STERN) / (Y_BOW - Y_STERN)))
-            sz = duyf_sheer_z(yy)
-            kz = duyf_keel_z(t)
-            z = z_base + sheer_slope * (yy - y0)
-            u_est = max(0.2, min(0.95, (z - kz) / max(0.5, sz - kz)))
-            w = max(0.05, duyf_hull_w(yy, u_est) - 0.04)
-            ws.append(w)
-            yvals.append(yy)
-            row_l.append(bm_d.verts.new((-w, yy, z)))
-            row_r.append(bm_d.verts.new((w, yy, z)))
-        for s in range(steps):
-            f = bm_d.faces.new((row_l[s], row_r[s], row_r[s + 1], row_l[s + 1]))
-            uv_coords = (
-                (-ws[s] * 0.42, yvals[s] * 0.25),
-                (ws[s] * 0.42, yvals[s] * 0.25),
-                (ws[s + 1] * 0.42, yvals[s + 1] * 0.25),
-                (-ws[s + 1] * 0.42, yvals[s + 1] * 0.25),
-            )
-            for loop, uv in zip(f.loops, uv_coords):
-                loop[uv_d].uv = uv
+        if cutout is None:
+            steps = 20
+            ys_deck = [y0 + (y1 - y0) * (s / steps) for s in range(steps + 1)]
+        else:
+            cx_hw, cy0, cy1 = cutout
+            ys_deck = sorted(set(
+                [y0 + (y1 - y0) * (s / 18) for s in range(19)] + [cy0, cy1]
+            ))
+        for s in range(len(ys_deck) - 1):
+            ya, yb = ys_deck[s], ys_deck[s + 1]
+            if yb - ya < 1e-4:
+                continue
+            ym = 0.5 * (ya + yb)
+            def deck_w_z(yy):
+                t = max(0.0, min(1.0, (yy - Y_STERN) / (Y_BOW - Y_STERN)))
+                sz = duyf_sheer_z(yy)
+                kz = duyf_keel_z(t)
+                zz = (sz + follow_sheer_offset) if follow_sheer_offset is not None else (z_base + sheer_slope * (yy - y0))
+                u_est = max(0.2, min(1.25, (zz - kz) / max(0.5, sz - kz)))
+                ww = max(0.05, duyf_hull_w(yy, u_est) - 0.10)
+                return ww, zz
+            wa, za = deck_w_z(ya)
+            wb, zb = deck_w_z(yb)
+            if cutout is not None and cy0 < ym < cy1:
+                # Split into port & starboard deck strips leaving a REAL open hole in the center!
+                for (xa0, xa1, xb0, xb1) in (
+                    (-wa, -min(wa - 0.02, cx_hw), -wb, -min(wb - 0.02, cx_hw)),
+                    (min(wa - 0.02, cx_hw), wa, min(wb - 0.02, cx_hw), wb),
+                ):
+                    if xa1 - xa0 < 0.02 or xb1 - xb0 < 0.02:
+                        continue
+                    f = bm_d.faces.new((
+                        bm_d.verts.new((xa0, ya, za)),
+                        bm_d.verts.new((xa1, ya, za)),
+                        bm_d.verts.new((xb1, yb, zb)),
+                        bm_d.verts.new((xb0, yb, zb)),
+                    ))
+                    for loop, uv in zip(f.loops, ((xa0 * 0.42, ya * 0.25), (xa1 * 0.42, ya * 0.25), (xb1 * 0.42, yb * 0.25), (xb0 * 0.42, yb * 0.25))):
+                        loop[uv_d].uv = uv
+            else:
+                f = bm_d.faces.new((
+                    bm_d.verts.new((-wa, ya, za)),
+                    bm_d.verts.new((wa, ya, za)),
+                    bm_d.verts.new((wb, yb, zb)),
+                    bm_d.verts.new((-wb, yb, zb)),
+                ))
+                for loop, uv in zip(f.loops, ((-wa * 0.42, ya * 0.25), (wa * 0.42, ya * 0.25), (wb * 0.42, yb * 0.25), (-wb * 0.42, yb * 0.25))):
+                    loop[uv_d].uv = uv
+        bmesh.ops.remove_doubles(bm_d, verts=bm_d.verts, dist=0.002)
         bmesh.ops.recalc_face_normals(bm_d, faces=bm_d.faces)
         dm = bpy.data.meshes.new(name + "Mesh")
         bm_d.to_mesh(dm)
@@ -809,101 +884,263 @@ def build_duyfken_hull(mats):
         do.data.materials.append(mats["deck_plank"])
         bpy.context.collection.objects.link(do)
 
-    build_solid_deck("MainDeck", -2.2, 8.25, 1.56, sheer_slope=0.045)
-    build_solid_deck("QuarterDeck", -5.6, -1.8, 2.48, sheer_slope=-0.02)
-    build_solid_deck("PoopDeck", -8.78, -5.3, 3.38, sheer_slope=-0.04)
+    # MainDeck follows the exact smooth sheer curve 0.88m below the sheer rail so EVERY gunport sits cleanly below the caprail!
+    build_solid_deck("MainDeck", -3.4, 8.25, 1.24, follow_sheer_offset=-0.88)
+    build_solid_deck("ForeCastleDeck", 3.35, 7.45, 2.48, sheer_slope=0.122)
+    # ONE continuous rising Quarterdeck/Poop Deck with a REAL open rectangular cutout under WhipstaffHood (y=-5.40..-4.44)!
+    build_solid_deck("QuarterDeck", -8.78, -1.80, 4.10, sheer_slope=-0.212, cutout=(0.94, -5.40, -4.44))
 
-    # Quarterdeck & Poop bulkheads sized STRICTLY INSIDE the tumbled-in hull width (zero poking through planking!)
-    qd_in_w = max(1.2, duyf_hull_w(-1.82, 0.85) * 2.0 - 0.36)
-    add_box("QuarterdeckBulkhead", (0, -1.82, 2.02), (qd_in_w, 0.14, 0.96), mats["dutch_red"])
-    add_box("QuarterdeckDoor", (0, -1.74, 2.00), (0.76, 0.05, 0.88), mats["oak_dark"])
-    add_box("QuarterdeckRail", (0, -1.82, 3.06), (qd_in_w - 0.12, 0.12, 0.10), mats["oak_dark"])
-    for bx in (-1.55, -1.05, -0.55, 0.55, 1.05, 1.55):
-        if abs(bx) < qd_in_w * 0.46:
-            make_smooth_spar(f"QDRailPost_{bx:.2f}", (bx, -1.82, 2.48), (bx, -1.82, 3.05), 0.040, 0.034, mats["dutch_ochre"], segments=10)
+    # Forecastle aft bulkhead closing the step from curved MainDeck up to ForeCastleDeck at y = +3.36
+    fc_in_w = max(1.2, duyf_hull_w(3.36, 0.85) * 2.0 - 0.36)
+    fc_deck_z = duyf_sheer_z(3.38) - 0.88
+    fc_bh_h = 2.48 - fc_deck_z
+    add_box("ForeCastleAftBulkhead", (0, 3.38, fc_deck_z + fc_bh_h * 0.5), (fc_in_w, 0.14, fc_bh_h), mats["dutch_red"])
+    add_box("ForeCastleAftCapBeam", (0, 3.36, 2.51), (fc_in_w + 0.04, 0.18, 0.08), mats["oak_dark"])
+    add_box("ForeCastleDoor", (0, 3.30, fc_deck_z + fc_bh_h * 0.44), (0.72, 0.05, fc_bh_h * 0.84), mats["oak_dark"])
+
+    # Authentic open dark-oak Quarterdeck archway bulkhead + central wooden ladder into the under-deck helmsman's steering room!
+    qd_in_w = max(1.2, duyf_hull_w(-1.82, 0.96) * 2.0 - 0.44)
+    qd_deck_z = duyf_sheer_z(-1.82) - 0.88
+    qd_bh_h = 2.60 - qd_deck_z
+    # Dark shadowed under-deck steering room cavity behind the open archways (narrowed slightly so aft gunports see through cleanly!)
+    add_box("SteeringRoomInterior", (0, -3.45, qd_deck_z + qd_bh_h * 0.52), (qd_in_w - 0.72, 2.15, qd_bh_h), mats["rigging"])
+    # Heavy dark-oak header beam across the quarterdeck step (strictly inside the inner bulwark!)
+    add_box("QuarterdeckHeaderBeam", (0, -1.82, 2.58), (qd_in_w, 0.16, 0.14), mats["oak_dark"])
+    # Twin side pilasters + central ladder framing posts creating open port & starboard archways into the helmsman's room
+    for px in (-qd_in_w * 0.46, -0.42, 0.42, qd_in_w * 0.46):
+        add_box(f"QDBulkheadPost_{px:.2f}", (px, -1.82, qd_deck_z + qd_bh_h * 0.5), (0.12, 0.14, qd_bh_h), mats["oak_dark"])
+    # Central wooden companionway ladder climbing cleanly from curved MainDeck up to QuarterDeck behind MainMast
+    for lx in (-0.32, 0.32):
+        make_smooth_spar(f"QDLadderRail_{lx:.2f}", (lx, -1.30, duyf_sheer_z(-1.30) - 0.88), (lx, -1.82, 2.64), 0.036, 0.036, mats["oak_dark"], segments=8)
+    for step in range(5):
+        fr = (step + 0.5) / 5.0
+        z_lad_bot = duyf_sheer_z(-1.30) - 0.88
+        add_box(f"QDLadderStep_{step}", (0.0, -1.34 - fr * 0.46, z_lad_bot + fr * (2.60 - z_lad_bot)), (0.62, 0.14, 0.045), mats["oak_dark"])
+
+    # Deck furniture: 3D Grating Cargo Hatch & Capstan seated cleanly on the curved MainDeck
+    hatch_z = duyf_sheer_z(2.15) - 0.88
+    add_box("MainHatchCoaming", (0, 2.15, hatch_z + 0.14), (1.76, 2.10, 0.28), mats["oak_dark"])
+    for gx in (-0.68, -0.45, -0.22, 0.0, 0.22, 0.45, 0.68):
+        add_box(f"HatchBarL_{gx:.2f}", (gx, 2.15, hatch_z + 0.29), (0.055, 1.92, 0.045), mats["spruce"])
+    for gy in (1.35, 1.62, 1.89, 2.15, 2.41, 2.68, 2.95):
+        add_box(f"HatchBarT_{gy:.2f}", (0.0, gy, hatch_z + 0.27), (1.56, 0.055, 0.045), mats["oak_dark"])
+
+    cap_z = duyf_sheer_z(0.55) - 0.88
+    make_smooth_spar("CapstanDrum", (0, 0.55, cap_z), (0, 0.55, cap_z + 0.82), 0.25, 0.20, mats["oak_dark"], segments=16)
+    make_smooth_spar("CapstanHead", (0, 0.55, cap_z + 0.82), (0, 0.55, cap_z + 1.00), 0.29, 0.27, mats["oak_hull"], segments=16)
+    # Twin carved oak knightheads (bitts) on the Forecastle Deck flanking the bowsprit
     for side in (-1, 1):
-        for step in range(4):
-            add_box(f"QDStep_{side}_{step}", (side * (qd_in_w * 0.40), -1.25 - step * 0.16, 1.74 + step * 0.20), (0.48, 0.18, 0.05), mats["oak_dark"])
+        add_box(f"BowKnighthead_{side}", (side * 0.44, 6.45, 3.12), (0.14, 0.14, 0.56), mats["oak_dark"])
 
-    poop_in_w = max(1.0, duyf_hull_w(-5.32, 0.85) * 2.0 - 0.40)
-    add_box("PoopBulkhead", (0, -5.32, 2.94), (poop_in_w, 0.14, 0.92), mats["oak_dark"])
-    add_box("PoopDoor", (0, -5.24, 2.90), (0.68, 0.05, 0.84), mats["dutch_red"])
-    add_box("PoopRail", (0, -5.32, 3.92), (poop_in_w - 0.14, 0.11, 0.09), mats["oak_dark"])
-    for bx in (-1.05, -0.55, 0.55, 1.05):
-        if abs(bx) < poop_in_w * 0.45:
-            make_smooth_spar(f"PoopRailPost_{bx:.2f}", (bx, -5.32, 3.38), (bx, -5.32, 3.91), 0.038, 0.032, mats["dutch_ochre"], segments=10)
+    # Helper to build a refined 1606 Dutch 5-arched wooden hood:
+    # - Gentle parabolic planked deck-wood roof tapering smoothly into the deck
+    # - ONE seamless 3D extruded wooden front fascia with 5 real smooth semicircular arches (small -> medium -> large -> medium -> small)
+    # - Curved dark interior shell strictly tucked beneath the roof (zero poking corners!)
+    def build_five_arch_hood(prefix, y_face, y_back, z_face_base, z_back_base, hw, hh, add_whipstaff=False):
+        face_dir = 1.0 if y_face > y_back else -1.0  # +1 facing forward (+Y), -1 facing aft (-Y)
+        roof_thick = 0.055
+        fascia_thick = 0.075
+        sill_h = 0.075
 
-    # Deck furniture: 3D Grating Cargo Hatch, Capstan, Fore Hatch, Bell Belfry
-    add_box("MainHatchCoaming", (0, 2.25, 1.82), (1.88, 2.35, 0.30), mats["oak_dark"])
-    for gx in (-0.72, -0.48, -0.24, 0.0, 0.24, 0.48, 0.72):
-        add_box(f"HatchBarL_{gx:.2f}", (gx, 2.25, 1.98), (0.06, 2.15, 0.05), mats["spruce"])
-    for gy in (1.35, 1.65, 1.95, 2.25, 2.55, 2.85, 3.15):
-        add_box(f"HatchBarT_{gy:.2f}", (0.0, gy, 1.96), (1.68, 0.06, 0.05), mats["oak_dark"])
+        def roof_h_at(x):
+            u = max(-1.0, min(1.0, x / hw))
+            # Authentic gentle Dutch camber (photo: ~30% wall height at edges, smooth arch to center)
+            return hh * (1.0 - 0.72 * (u * u))
 
-    make_smooth_spar("CapstanDrum", (0, 0.65, 1.66), (0, 0.65, 2.48), 0.26, 0.21, mats["oak_dark"], segments=16)
-    make_smooth_spar("CapstanHead", (0, 0.65, 2.48), (0, 0.65, 2.66), 0.30, 0.28, mats["oak_hull"], segments=16)
-    add_box("ForeHatch", (0, 5.95, 2.02), (1.10, 1.10, 0.24), mats["oak_dark"])
-    add_box("BelfryPostL", (-0.42, 4.05, 2.28), (0.10, 0.10, 1.10), mats["oak_dark"])
-    add_box("BelfryPostR", (0.42, 4.05, 2.28), (0.10, 0.10, 1.10), mats["oak_dark"])
-    add_box("BelfryRoof", (0, 4.05, 2.88), (1.05, 0.45, 0.14), mats["dutch_red"])
-    make_smooth_spar("ShipsBell", (0, 4.05, 2.56), (0, 4.05, 2.78), 0.12, 0.05, mats["brass"], segments=12)
+        # 1. Curved UV-mapped planked wooden roof (same deck wood as the rest of the ship!)
+        bm_hd = bmesh.new()
+        uv_hd = bm_hd.loops.layers.uv.new("UVMap")
+        h_segs = 24
+        y_f_eave = y_face + face_dir * 0.06  # subtle eaves overhang over the arches
+        r_face, r_back = [], []
+        xs_roof = []
+        for k in range(h_segs + 1):
+            f = -1.0 + 2.0 * (k / h_segs)
+            hx = f * (hw + 0.05)
+            ah = roof_h_at(max(-hw, min(hw, hx)))
+            zf = z_face_base + ah
+            zb = z_back_base + ah * 0.72  # gently slopes back into the rising deck
+            xs_roof.append(hx)
+            r_face.append((bm_hd.verts.new((hx, y_f_eave, zf)), bm_hd.verts.new((hx, y_f_eave, zf + roof_thick))))
+            r_back.append((bm_hd.verts.new((hx, y_back, zb)), bm_hd.verts.new((hx, y_back, zb + roof_thick))))
+        for k in range(h_segs):
+            f_top = bm_hd.faces.new((r_face[k][1], r_face[k + 1][1], r_back[k + 1][1], r_back[k][1]))
+            for loop, uv in zip(f_top.loops, ((xs_roof[k] * 0.55, 0.0), (xs_roof[k + 1] * 0.55, 0.0), (xs_roof[k + 1] * 0.55, 0.45), (xs_roof[k] * 0.55, 0.45))):
+                loop[uv_hd].uv = uv
+            bm_hd.faces.new((r_face[k][0], r_back[k][0], r_back[k + 1][0], r_face[k + 1][0]))
+            bm_hd.faces.new((r_face[k][0], r_face[k + 1][0], r_face[k + 1][1], r_face[k][1]))
+            bm_hd.faces.new((r_back[k][1], r_back[k + 1][1], r_back[k + 1][0], r_back[k][0]))
+        bmesh.ops.recalc_face_normals(bm_hd, faces=bm_hd.faces)
+        hd_msh = bpy.data.meshes.new(f"{prefix}RoofMesh")
+        bm_hd.to_mesh(hd_msh)
+        bm_hd.free()
+        hd_obj = bpy.data.objects.new(f"{prefix}Roof", hd_msh)
+        hd_obj.data.materials.append(mats["deck_plank"])
+        bpy.context.collection.objects.link(hd_obj)
+        smooth_obj(hd_obj)
 
-    # HELM STATION ON QUARTERDECK: Compass Binnacle + Spoked Ship's Wheel!
-    add_box("BinnacleCabinet", (0.0, -3.15, 2.98), (0.62, 0.44, 0.96), mats["oak_dark"])
-    add_box("BinnacleCap", (0.0, -3.15, 3.48), (0.70, 0.50, 0.08), mats["dutch_ochre"])
-    make_smooth_spar("CompassBowl", (0.0, -3.18, 3.50), (0.0, -3.18, 3.64), 0.22, 0.22, mats["brass"], segments=16)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=0.19, depth=0.02, location=(0.0, -3.18, 3.65))
-    comp_card = bpy.context.active_object
-    comp_card.name = "CompassRoseDial"
-    comp_card.data.materials.append(mats["compass_card"])
-    add_box("BinnacleHoodArch", (0.0, -2.98, 3.74), (0.44, 0.06, 0.24), mats["brass"])
+        # 2. OPEN hollow hood: ONLY a curved dark-oak back bulkhead behind the helmsman (y = y_back), ZERO blocking interior box or floor!
+        # That way all 5 arches are 100% OPEN ("ajourées") from outside AND the helmsman camera inside looks cleanly forward through the center arch!
+        bm_bk = bmesh.new()
+        uv_bk = bm_bk.loops.layers.uv.new("UVMap")
+        y_bk_o = y_back
+        y_bk_i = y_back + face_dir * 0.06
+        bk_ob, bk_ot, bk_ib, bk_it = [], [], [], []
+        for k in range(h_segs + 1):
+            f = -1.0 + 2.0 * (k / h_segs)
+            hx = f * hw
+            ah = max(0.04, roof_h_at(hx) * 0.72)
+            bk_ob.append(bm_bk.verts.new((hx, y_bk_o, z_back_base)))
+            bk_ot.append(bm_bk.verts.new((hx, y_bk_o, z_back_base + ah)))
+            bk_ib.append(bm_bk.verts.new((hx, y_bk_i, z_back_base)))
+            bk_it.append(bm_bk.verts.new((hx, y_bk_i, z_back_base + ah)))
+        for k in range(h_segs):
+            bm_bk.faces.new((bk_ob[k], bk_ob[k + 1], bk_ot[k + 1], bk_ot[k]))
+            bm_bk.faces.new((bk_ib[k], bk_it[k], bk_it[k + 1], bk_ib[k + 1]))
+        for f in bm_bk.faces:
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv_bk].uv = (co.x * 0.45, co.z * 0.45)
+        bmesh.ops.recalc_face_normals(bm_bk, faces=bm_bk.faces)
+        bk_msh = bpy.data.meshes.new(f"{prefix}BackWallMesh")
+        bm_bk.to_mesh(bk_msh)
+        bm_bk.free()
+        bk_obj = bpy.data.objects.new(f"{prefix}BackWall", bk_msh)
+        bk_obj.data.materials.append(mats["deck_plank"])
+        bpy.context.collection.objects.link(bk_obj)
 
-    add_box("WheelStandFwd", (0.0, -3.72, 2.98), (0.20, 0.14, 1.00), mats["oak_dark"])
-    add_box("WheelStandAft", (0.0, -4.18, 2.98), (0.20, 0.14, 1.00), mats["oak_dark"])
-    make_smooth_spar("WheelRopeDrum", (0.0, -3.72, 3.36), (0.0, -4.18, 3.36), 0.13, 0.13, mats["rope"], segments=16)
+        # Solid oak side cheeks enclosing the outer left/right flanks of the hood
+        for s_idx, side in enumerate((-1, 1)):
+            bm_ck = bmesh.new()
+            uv_ck = bm_ck.loops.layers.uv.new("UVMap")
+            x_out = side * hw
+            x_in = side * (hw - 0.06)
+            zh_f = z_face_base + roof_h_at(x_out)
+            zh_b = z_back_base + roof_h_at(x_out) * 0.72
+            pts_o = [
+                bm_ck.verts.new((x_out, y_face, z_face_base)),
+                bm_ck.verts.new((x_out, y_back, z_back_base)),
+                bm_ck.verts.new((x_out, y_back, zh_b)),
+                bm_ck.verts.new((x_out, y_face, zh_f)),
+            ]
+            pts_i = [
+                bm_ck.verts.new((x_in, y_face, z_face_base)),
+                bm_ck.verts.new((x_in, y_back, z_back_base)),
+                bm_ck.verts.new((x_in, y_back, zh_b)),
+                bm_ck.verts.new((x_in, y_face, zh_f)),
+            ]
+            bm_ck.faces.new(pts_o)
+            bm_ck.faces.new(list(reversed(pts_i)))
+            for m in range(4):
+                mn = (m + 1) % 4
+                bm_ck.faces.new((pts_o[m], pts_i[m], pts_i[mn], pts_o[mn]))
+            for f in bm_ck.faces:
+                for loop in f.loops:
+                    co = loop.vert.co
+                    loop[uv_ck].uv = (co.y * 0.45, co.z * 0.45)
+            bmesh.ops.recalc_face_normals(bm_ck, faces=bm_ck.faces)
+            ck_msh = bpy.data.meshes.new(f"{prefix}Cheek_{s_idx}_Mesh")
+            bm_ck.to_mesh(ck_msh)
+            bm_ck.free()
+            ck_obj = bpy.data.objects.new(f"{prefix}Cheek_{s_idx}", ck_msh)
+            ck_obj.data.materials.append(mats["deck_plank"])
+            bpy.context.collection.objects.link(ck_obj)
 
-    wheel_piv = bpy.data.objects.new("HelmWheelPivot", None)
-    wheel_piv.location = (0.0, -4.24, 3.36)
-    bpy.context.collection.objects.link(wheel_piv)
+        # 3. ONE precision extruded wooden front fascia with 5 real OPEN ("ajourées") semicircular arches!
+        # Generous central arch (-0.21..+0.21) so the helmsman camera inside sees clearly forward through the center arch!
+        arch_specs = [
+            (-0.91, -0.68),  # outer port (smallest)
+            (-0.60, -0.29),  # inner port (medium)
+            (-0.21,  0.21),  # center (largest — helmsman's forward viewport!)
+            ( 0.29,  0.60),  # inner stbd (medium)
+            ( 0.68,  0.91),  # outer stbd (smallest)
+        ]
+        bm_fa = bmesh.new()
+        y0 = y_face
+        y1 = y_face - face_dir * fascia_thick
 
-    hub = make_smooth_spar("WheelHub", (0.0, -0.08, 0.0), (0.0, 0.08, 0.0), 0.11, 0.11, mats["brass"], segments=16)
-    hub.parent = wheel_piv
+        def add_quad_extruded(x_a, z_a_bot, z_a_top, x_b, z_b_bot, z_b_top):
+            if z_a_top <= z_a_bot + 1e-4 and z_b_top <= z_b_bot + 1e-4:
+                return
+            vf = [
+                bm_fa.verts.new((x_a, y0, z_a_bot)),
+                bm_fa.verts.new((x_b, y0, z_b_bot)),
+                bm_fa.verts.new((x_b, y0, max(z_b_bot + 1e-3, z_b_top))),
+                bm_fa.verts.new((x_a, y0, max(z_a_bot + 1e-3, z_a_top))),
+            ]
+            vb = [
+                bm_fa.verts.new((x_a, y1, z_a_bot)),
+                bm_fa.verts.new((x_b, y1, z_b_bot)),
+                bm_fa.verts.new((x_b, y1, max(z_b_bot + 1e-3, z_b_top))),
+                bm_fa.verts.new((x_a, y1, max(z_a_bot + 1e-3, z_a_top))),
+            ]
+            bm_fa.faces.new(vf)
+            bm_fa.faces.new(list(reversed(vb)))
+            for m in range(4):
+                mn = (m + 1) % 4
+                bm_fa.faces.new((vf[m], vb[m], vb[mn], vf[mn]))
 
-    bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.52, minor_radius=0.042, major_segments=24, minor_segments=10,
-        location=(0.0, 0.0, 0.0), rotation=(math.radians(90.0), 0.0, 0.0),
-    )
-    wheel_rim = bpy.context.active_object
-    wheel_rim.name = "WheelRim"
-    wheel_rim.data.materials.append(mats["oak_dark"])
-    smooth_obj(wheel_rim)
-    wheel_rim.parent = wheel_piv
+        # Continuous bottom sill across full width
+        add_quad_extruded(-hw, z_face_base, z_face_base + sill_h, hw, z_face_base, z_face_base + sill_h)
 
-    bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.47, minor_radius=0.016, major_segments=24, minor_segments=8,
-        location=(0.0, 0.0, 0.0), rotation=(math.radians(90.0), 0.0, 0.0),
-    )
-    wheel_brass_ring = bpy.context.active_object
-    wheel_brass_ring.name = "WheelBrassRing"
-    wheel_brass_ring.data.materials.append(mats["brass"])
-    smooth_obj(wheel_brass_ring)
-    wheel_brass_ring.parent = wheel_piv
+        # Solid wooden jambs/mullions between the arches + smooth semicircular spandrel headers above each arch!
+        z_sill = z_face_base + sill_h
+        prev_x = -hw
+        for (u0, u1) in arch_specs:
+            ax0, ax1 = u0 * hw, u1 * hw
+            # Solid mullion/jamb from prev_x to ax0
+            add_quad_extruded(prev_x, z_sill, z_face_base + roof_h_at(prev_x), ax0, z_sill, z_face_base + roof_h_at(ax0))
+            # Smooth semicircular arch opening from ax0 to ax1 (spandrel fills between arch curve and roof curve!)
+            xm = 0.5 * (ax0 + ax1)
+            rad = 0.5 * (ax1 - ax0)
+            z_crown = z_face_base + roof_h_at(xm) - 0.055
+            z_spring = max(z_sill + 0.01, z_crown - rad * 0.92)
+            a_segs = 10
+            for s in range(a_segs):
+                th0 = math.pi * (1.0 - s / a_segs)
+                th1 = math.pi * (1.0 - (s + 1) / a_segs)
+                px0 = xm + rad * math.cos(th0)
+                px1 = xm + rad * math.cos(th1)
+                pz0 = z_spring + (z_crown - z_spring) * math.sin(th0)
+                pz1 = z_spring + (z_crown - z_spring) * math.sin(th1)
+                add_quad_extruded(px0, pz0, z_face_base + roof_h_at(px0), px1, pz1, z_face_base + roof_h_at(px1))
+            prev_x = ax1
+        # Final solid outer jamb on starboard side
+        add_quad_extruded(prev_x, z_sill, z_face_base + roof_h_at(prev_x), hw, z_sill, z_face_base + roof_h_at(hw))
 
-    for s_idx in range(8):
-        ang = s_idx * (math.pi * 2.0 / 8.0)
-        sx, sz = math.sin(ang), math.cos(ang)
-        spoke = make_smooth_spar(
-            f"WheelSpoke_{s_idx}",
-            (sx * 0.09, 0.0, sz * 0.09), (sx * 0.68, 0.0, sz * 0.68),
-            0.024, 0.019, mats["spruce"], segments=10,
-        )
-        spoke.parent = wheel_piv
-        if s_idx == 0:
-            king = make_smooth_spar(
-                "WheelKingSpokeCap", (0.0, 0.0, 0.56), (0.0, 0.0, 0.70),
-                0.028, 0.024, mats["brass"], segments=12,
-            )
-            king.parent = wheel_piv
+        bmesh.ops.remove_doubles(bm_fa, verts=bm_fa.verts, dist=0.002)
+        uv_fa = bm_fa.loops.layers.uv.new("UVMap")
+        for f in bm_fa.faces:
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv_fa].uv = (co.x * 0.45, co.z * 0.45)
+        bmesh.ops.recalc_face_normals(bm_fa, faces=bm_fa.faces)
+        fa_msh = bpy.data.meshes.new(f"{prefix}FasciaMesh")
+        bm_fa.to_mesh(fa_msh)
+        bm_fa.free()
+        fa_obj = bpy.data.objects.new(f"{prefix}Fascia", fa_msh)
+        fa_obj.data.materials.append(mats["deck_plank"])
+        bpy.context.collection.objects.link(fa_obj)
+
+        if add_whipstaff:
+            # Animated wooden whipstaff ("kolderstok") pivoted at its below-deck fulcrum so it swings left/right when steering!
+            ws_piv = bpy.data.objects.new("WhipstaffPivot", None)
+            ws_piv.location = (0.0, y_face - face_dir * 0.20, z_face_base - 0.62)
+            bpy.context.collection.objects.link(ws_piv)
+            ws_shaft = make_smooth_spar("WhipstaffHandle", (0.0, 0.0, 0.0), (0.0, 0.04, 0.80), 0.030, 0.021, mats["spruce"], segments=12)
+            ws_shaft.parent = ws_piv
+            ws_knob = make_smooth_spar("WhipstaffKnob", (0.0, 0.04, 0.78), (0.0, 0.04, 0.86), 0.028, 0.022, mats["oak_dark"], segments=12)
+            ws_knob.parent = ws_piv
+
+    # Historic 5-Arched Whipstaff Hood ("kolderstok-kap") directly FORWARD of MizzenMast (y=-5.75), facing forward (+Y)!
+    # 100% OPEN arches with a real deck cutout below — helmsman camera sits inside looking straight forward through the central arch!
+    build_five_arch_hood("WhipstaffHood", y_face=-4.42, y_back=-5.42, z_face_base=3.18, z_back_base=3.39, hw=1.02, hh=0.50, add_whipstaff=True)
+
+    # Ship's Bell Belfry mounted cleanly on the Forecastle aft cap beam (y=+3.36, leaving the Quarterdeck & Whipstaff Hood 100% authentic!)
+    add_box("BelfryPostL", (-0.36, 3.36, 2.86), (0.08, 0.08, 0.68), mats["oak_dark"])
+    add_box("BelfryPostR", (0.36, 3.36, 2.86), (0.08, 0.08, 0.68), mats["oak_dark"])
+    add_box("BelfryRoof", (0, 3.36, 3.24), (0.88, 0.36, 0.11), mats["dutch_red"])
+    make_smooth_spar("ShipsBell", (0, 3.36, 2.94), (0, 3.36, 3.16), 0.10, 0.042, mats["brass"], segments=12)
 
     # Exact Photo 1 pointed Dutch stern transom (spiegel) with upright planar plaques!
     add_box("TransomCrown", (0, -8.83, 4.94), (1.36, 0.14, 0.18), mats["dutch_ochre"])
@@ -920,38 +1157,198 @@ def build_duyfken_hull(mats):
     add_box("TransomEscutcheonBack", (0, -8.84, 3.68), (0.64, 0.05, 0.72), mats["dutch_ochre"])
     add_stern_plaque("TransomEscutcheonPlate", -8.88, 3.68, 0.60, 0.68, mats["escutcheon"])
 
-    # Brass stern lantern solidly mounted on top of the pointed taffrail crown
-    make_smooth_spar("SternLanternPost", (0, -8.80, 5.38), (0, -9.02, 5.72), 0.042, 0.036, mats["iron"], segments=10)
-    make_smooth_spar("SternLanternBase", (0, -9.02, 5.68), (0, -9.02, 5.82), 0.16, 0.20, mats["brass"], segments=12)
-    make_smooth_spar("SternLanternGlass", (0, -9.02, 5.82), (0, -9.02, 6.24), 0.19, 0.23, mats["lantern_glow"], segments=12)
-    make_smooth_spar("SternLanternCap", (0, -9.02, 6.24), (0, -9.02, 6.52), 0.24, 0.04, mats["brass"], segments=12)
+    # Iconic 1606 Duyfken Red Hexagonal Horn-Pane Stern Lantern with Patinated Copper Dome (Photo 2!)
+    lx, ly, lz = 0.0, -9.02, 5.74
+    make_smooth_spar("SternLanternPost", (0, -8.80, 5.36), (lx, ly, lz - 0.04), 0.042, 0.036, mats["iron"], segments=10)
+    # Rounded vermilion-red cup base + lower hexagonal red cornice flange
+    make_smooth_spar("SternLanternCup", (lx, ly, lz - 0.06), (lx, ly, lz + 0.06), 0.11, 0.18, mats["beak_red"], segments=12)
+    make_smooth_spar("SternLanternBaseFlange", (lx, ly, lz + 0.05), (lx, ly, lz + 0.11), 0.23, 0.25, mats["beak_red"], segments=6)
+    # Warm translucent horn-pane hexagonal lantern glass (exact name SternLanternGlass for automatic dusk/night glow!)
+    make_smooth_spar("SternLanternGlass", (lx, ly, lz + 0.11), (lx, ly, lz + 0.56), 0.19, 0.24, mats["lantern_glow"], segments=6)
+    # 6 red corner posts + 6 red center vertical muntins framing the horn panes!
+    for k in range(6):
+        ang = k * (math.pi / 3.0)
+        make_smooth_spar(
+            f"SternLanternPost_{k}",
+            (lx + math.cos(ang) * 0.21, ly + math.sin(ang) * 0.21, lz + 0.10),
+            (lx + math.cos(ang) * 0.26, ly + math.sin(ang) * 0.26, lz + 0.57),
+            0.022, 0.024, mats["beak_red"], segments=6,
+        )
+        ang_m = ang + math.pi / 6.0
+        make_smooth_spar(
+            f"SternLanternMuntin_{k}",
+            (lx + math.cos(ang_m) * 0.185, ly + math.sin(ang_m) * 0.185, lz + 0.10),
+            (lx + math.cos(ang_m) * 0.232, ly + math.sin(ang_m) * 0.232, lz + 0.57),
+            0.012, 0.013, mats["beak_red"], segments=5,
+        )
+    # Upper red hexagonal cornice + patinated copper brim & domed cupola with 6 verdigris ribs!
+    make_smooth_spar("SternLanternTopCornice", (lx, ly, lz + 0.55), (lx, ly, lz + 0.62), 0.26, 0.29, mats["beak_red"], segments=6)
+    make_smooth_spar("SternLanternCopperBrim", (lx, ly, lz + 0.62), (lx, ly, lz + 0.66), 0.31, 0.30, mats["copper_patina"], segments=6)
+    make_smooth_spar("SternLanternDomeLow", (lx, ly, lz + 0.66), (lx, ly, lz + 0.84), 0.26, 0.16, mats["copper_patina"], segments=12)
+    make_smooth_spar("SternLanternDomeTop", (lx, ly, lz + 0.84), (lx, ly, lz + 0.96), 0.16, 0.035, mats["copper_patina"], segments=12)
+    make_smooth_spar("SternLanternFinial", (lx, ly, lz + 0.95), (lx, ly, lz + 1.01), 0.042, 0.025, mats["bronze_verdigris"], segments=10)
+    for k in range(6):
+        ang = k * (math.pi / 3.0)
+        make_smooth_spar(
+            f"SternLanternRib_{k}",
+            (lx + math.cos(ang) * 0.265, ly + math.sin(ang) * 0.265, lz + 0.66),
+            (lx + math.cos(ang) * 0.035, ly + math.sin(ang) * 0.035, lz + 0.96),
+            0.015, 0.010, mats["bronze_verdigris"], segments=5,
+        )
 
     # Stern Ensign Staff mounted cleanly ON TOP of the pointed taffrail (flies the yellow Dutch Lion flag!)
     make_smooth_spar("SternEnsignStaff", (0.22, -8.76, 5.15), (0.32, -10.65, 7.65), 0.044, 0.025, mats["spruce"], segments=10)
 
-    # Only 2 small bronze cannons per side down in the low waist oak planking (ZERO cannons in the white aft frieze — Photo 1 & 4!)
+    # 8 REAL SEE-THROUGH GUNPORTS (4 per side) cut directly through DuyfkenHull + DuyfkenInnerBulwark + UpperWale!
+    # Plus compact, authentic 1606 blackened cast-iron 3-pounder cannons on red stepped carriages with 4 wooden wheels!
+    gun_ys = (-2.45, -0.75, 0.95, 2.65)
+    port_w_y = 0.38
+    port_h_z = 0.34
+
+    # 1. Build 8 LOCAL through-wall cutter boxes (strictly 0.36m thick across each hull wall — NEVER spanning across the deck!)
+    bm_cut = bmesh.new()
     for side in (-1, 1):
-        for idx, gy in enumerate((1.5, 3.9)):
+        for gy in gun_ys:
             t_g = max(0.0, min(1.0, (gy - Y_STERN) / (Y_BOW - Y_STERN)))
             sz_g = duyf_sheer_z(gy)
             kz_g = duyf_keel_z(t_g)
-            gz = 1.66 + 0.06 * idx
-            u_g = max(0.3, min(0.9, (gz - kz_g) / max(0.5, sz_g - kz_g)))
+            gz = sz_g - 0.54  # strictly BELOW MainSheerRail (0.37m of oak planking above every port!)
+            u_g = max(0.3, min(0.92, (gz - kz_g) / max(0.5, sz_g - kz_g)))
             hb_g = duyf_hull_w(gy, u_g)
-            add_box(f"Gunport_{side}_{idx}", (side * (hb_g + 0.02), gy, gz), (0.14, 0.52, 0.44), mats["dutch_red"])
-            add_box(
-                f"GunportLid_{side}_{idx}",
-                (side * (hb_g + 0.11), gy, gz + 0.30),
-                (0.06, 0.54, 0.40),
-                mats["dutch_red"],
-                rot=(0, side * 0.48, 0),
+            bmesh.ops.create_cube(
+                bm_cut,
+                size=1.0,
+                matrix=mathutils.Matrix.Translation((side * (hb_g - 0.06), gy, gz)) @ mathutils.Matrix.Diagonal((0.36, port_w_y, port_h_z, 1.0)),
             )
-            make_smooth_spar(
-                f"Cannon_{side}_{idx}",
-                (side * (hb_g - 0.32), gy, gz - 0.03),
-                (side * (hb_g + 0.44), gy, gz - 0.01),
-                0.080, 0.052, mats["brass"], segments=12,
+    cut_mesh = bpy.data.meshes.new("DuyfGunportCutterMesh")
+    bm_cut.to_mesh(cut_mesh)
+    bm_cut.free()
+    cut_obj = bpy.data.objects.new("DuyfGunportCutter", cut_mesh)
+    bpy.context.collection.objects.link(cut_obj)
+
+    # Apply real Boolean DIFFERENCE to hull, inner bulwark, and any wale crossing the ports so you literally SEE THROUGH the open ports!
+    for target_name in ("DuyfkenHull", "DuyfkenInnerBulwark", "UpperWale_0", "UpperWale_1", "MidWale_0", "MidWale_1"):
+        tgt = bpy.data.objects.get(target_name)
+        if tgt is None:
+            continue
+        mod = tgt.modifiers.new(name="CutGunports", type="BOOLEAN")
+        mod.operation = "DIFFERENCE"
+        mod.object = cut_obj
+        try:
+            mod.solver = "FLOAT"
+        except Exception:
+            try:
+                mod.solver = "FAST"
+            except Exception:
+                pass
+        bpy.context.view_layer.objects.active = tgt
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+    # Remove any interior Boolean tunnel cap faces left on open sheet DuyfkenInnerBulwark/DuyfkenHull (keep ONLY true wall & port faces!)
+    for target_name in ("DuyfkenHull", "DuyfkenInnerBulwark"):
+        tgt = bpy.data.objects.get(target_name)
+        if tgt is None:
+            continue
+        bm_clean = bmesh.new()
+        bm_clean.from_mesh(tgt.data)
+        to_del = []
+        for f in bm_clean.faces:
+            fc = f.calc_center_median()
+            # Only inspect faces near our 4 gunport Y stations
+            for gy in gun_ys:
+                if abs(fc.y - gy) < port_w_y * 0.55:
+                    sz_g = duyf_sheer_z(gy)
+                    gz = sz_g - 0.54
+                    if abs(fc.z - gz) < port_h_z * 0.55:
+                        # Any face facing purely along +-X inside the port opening is an unwanted Boolean cap!
+                        if abs(f.normal.x) > 0.85 and abs(fc.y - gy) < port_w_y * 0.48 and abs(fc.z - gz) < port_h_z * 0.48:
+                            to_del.append(f)
+                        break
+        if to_del:
+            bmesh.ops.delete(bm_clean, geom=to_del, context="FACES")
+            bm_clean.to_mesh(tgt.data)
+        bm_clean.free()
+
+    # Remove temporary Boolean cutter
+    bpy.data.objects.remove(cut_obj, do_unlink=True)
+    bpy.data.meshes.remove(cut_mesh, do_unlink=True)
+
+    # 2. Frame each real open port with slim oak linings + hinged gunport lid + compact dark-iron cannon on red wheeled carriage!
+    for side in (-1, 1):
+        for idx, gy in enumerate(gun_ys):
+            t_g = max(0.0, min(1.0, (gy - Y_STERN) / (Y_BOW - Y_STERN)))
+            sz_g = duyf_sheer_z(gy)
+            kz_g = duyf_keel_z(t_g)
+            deck_z_here = sz_g - 0.88
+            gz = sz_g - 0.54
+            u_g = max(0.3, min(0.92, (gz - kz_g) / max(0.5, sz_g - kz_g)))
+            hb_g = duyf_hull_w(gy, u_g)
+
+            # Open 4-sided timber port lining (lintel, sill, 2 jambs — 100% OPEN in the middle!)
+            add_box(f"DuyfGunportLintel_{side}_{idx}", (side * (hb_g - 0.05), gy, gz + port_h_z * 0.5 + 0.015), (0.22, port_w_y + 0.06, 0.035), mats["oak_dark"])
+            add_box(f"DuyfGunportSill_{side}_{idx}", (side * (hb_g - 0.05), gy, gz - port_h_z * 0.5 - 0.015), (0.22, port_w_y + 0.06, 0.035), mats["oak_dark"])
+            add_box(f"DuyfGunportJambA_{side}_{idx}", (side * (hb_g - 0.05), gy - port_w_y * 0.5 - 0.015, gz), (0.22, 0.035, port_h_z + 0.04), mats["oak_dark"])
+            add_box(f"DuyfGunportJambB_{side}_{idx}", (side * (hb_g - 0.05), gy + port_w_y * 0.5 + 0.015, gz), (0.22, 0.035, port_h_z + 0.04), mats["oak_dark"])
+
+            # Top-hinged Gunport Lid (compact 0.40 x 0.36m, pivot at TOP hinge edge -> rotates cleanly 0 deg closed to 95 deg open!)
+            lid_piv = bpy.data.objects.new(f"DuyfGPLid_{side}_{idx}", None)
+            lid_piv.location = (side * (hb_g + 0.05), gy, gz + port_h_z * 0.5 + 0.01)
+            bpy.context.collection.objects.link(lid_piv)
+            lid_oak = add_box(f"DuyfGPLidOak_{side}_{idx}", (side * 0.018, 0.0, -(port_h_z * 0.5 + 0.01)), (0.036, port_w_y + 0.04, port_h_z + 0.03), mats["oak_hull"])
+            lid_oak.parent = lid_piv
+            lid_red = add_box(f"DuyfGPLidRed_{side}_{idx}", (-side * 0.006, 0.0, -(port_h_z * 0.5 + 0.01)), (0.020, port_w_y, port_h_z), mats["beak_red"])
+            lid_red.parent = lid_piv
+
+            # Compact 1606 Blackened Cast-Iron 3-Pounder Cannon + Red Stepped Wooden Carriage + 4 Oak Wheels!
+            gun_piv = bpy.data.objects.new(f"DuyfGun_{side}_{idx}", None)
+            gun_piv.location = (side * (hb_g - 0.40), gy, deck_z_here)
+            bpy.context.collection.objects.link(gun_piv)
+
+            # 4 Compact Wooden Truck Wheels resting directly on curved MainDeck!
+            for wx_off in (-0.22, 0.18):
+                for wy_off in (-0.17, 0.17):
+                    wheel = make_smooth_spar(
+                        f"DuyfGunWheel_{side}_{idx}_{wx_off:.2f}_{wy_off:.2f}",
+                        (side * wx_off, wy_off - 0.035, 0.10),
+                        (side * wx_off, wy_off + 0.035, 0.10),
+                        0.10, 0.10, mats["oak_dark"], segments=12,
+                    )
+                    wheel.parent = gun_piv
+            # Twin stepped crimson-red carriage cheeks + bed
+            for wy_off in (-0.12, 0.12):
+                ck_low = add_box(f"DuyfGunCheekLow_{side}_{idx}_{wy_off:.2f}", (side * -0.03, wy_off, 0.18), (0.60, 0.052, 0.14), mats["beak_red"])
+                ck_low.parent = gun_piv
+                ck_hi = add_box(f"DuyfGunCheekHi_{side}_{idx}_{wy_off:.2f}", (side * 0.10, wy_off, 0.27), (0.34, 0.052, 0.10), mats["beak_red"])
+                ck_hi.parent = gun_piv
+            bed = add_box(f"DuyfGunBed_{side}_{idx}", (side * -0.02, 0.0, 0.17), (0.54, 0.20, 0.07), mats["beak_red"])
+            bed.parent = gun_piv
+
+            # Matte Dark Cast-Iron Cannon Barrel (compact & realistic 2-3 lb Dutch falconet!)
+            barrel = make_smooth_spar(
+                f"DuyfGunBarrel_{side}_{idx}",
+                (side * -0.26, 0.0, 0.32),
+                (side * 0.68, 0.0, 0.32),
+                0.078, 0.050, mats["cannon_iron"], segments=14,
             )
+            barrel.parent = gun_piv
+            # Muzzle swell ring + breech cascabel knob + dark bore recess!
+            muzzle = make_smooth_spar(
+                f"DuyfGunMuzzle_{side}_{idx}",
+                (side * 0.63, 0.0, 0.32),
+                (side * 0.70, 0.0, 0.32),
+                0.064, 0.054, mats["cannon_iron"], segments=12,
+            )
+            muzzle.parent = gun_piv
+            cascabel = make_smooth_spar(
+                f"DuyfGunBreech_{side}_{idx}",
+                (side * -0.26, 0.0, 0.32),
+                (side * -0.37, 0.0, 0.32),
+                0.064, 0.024, mats["cannon_iron"], segments=10,
+            )
+            cascabel.parent = gun_piv
+            for dy_h in (-0.034, 0.034):
+                dolph = add_box(f"DuyfGunDolphin_{side}_{idx}_{dy_h:.2f}", (side * 0.10, dy_h, 0.40), (0.11, 0.018, 0.035), mats["cannon_iron"])
+                dolph.parent = gun_piv
 
     # =========================================================================
     # ICONIC 1606 DUTCH BEAKHEAD ("GALJOEN") & RED LION FIGUREHEAD ("RODE LEEUW")
@@ -1303,7 +1700,7 @@ def build_duyfken_rigging(mats):
     # Heavy forestays, mainstays, topstays & mizzen stay
     th.make_spar("ForeStay", (0, 10.95, 5.00), (0, 4.70, 10.55), 0.026, 0.023, mats["rigging"], segments=6)
     th.make_spar("ForeTopStay", (0, 14.05, 6.90), (0, 4.76, 16.45), 0.016, 0.014, mats["rigging"], segments=5)
-    th.make_spar("MainStay", (0, 4.65, 2.45), (0, -0.22, 12.28), 0.030, 0.026, mats["rigging"], segments=6)
+    th.make_spar("MainStay", (0, 4.65, 3.12), (0, -0.22, 12.28), 0.030, 0.026, mats["rigging"], segments=6)
     th.make_spar("MainTopStay", (0, 4.70, 10.65), (0, -0.22, 19.40), 0.016, 0.015, mats["rigging"], segments=5)
     th.make_spar("MizzenStay", (0, -0.15, 2.85), (0, -5.92, 11.60), 0.016, 0.015, mats["rigging"], segments=5)
 

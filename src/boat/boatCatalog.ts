@@ -313,7 +313,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'VOC (Amsterdam, 1606)',
     taglineFr: 'Château arrière hollandais · 6 voiles (carrées, civadière & latine) · Explorateur 1606',
     taglineEn: '17th-century Dutch oak hull · 6 sails (square courses, topsails, spritsail & lateen)',
-    modelUrl: './models/duyfken.glb?v=15',
+    modelUrl: './models/duyfken.glb?v=25',
     sailTintHex: 0xebdcb9,
     hullAccentHex: '#d4a23a',
     polars: {

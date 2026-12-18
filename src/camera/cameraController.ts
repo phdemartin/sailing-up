@@ -12,6 +12,7 @@ export class CameraController {
   // Helm look offsets (right-drag to glance around without steering)
   public helmYawOffset = 0;
   public helmPitchOffset = -0.23;
+  private helmDefaultPitch = -0.23;
   public helmFov = 74;
 
   // Overlook drone spherical orbit around boat + free pan offset for photo framing
@@ -29,26 +30,34 @@ export class CameraController {
 
   public setBoatId(boatId: BoatId) {
     if (boatId === 'duyfken') {
-      // Stand directly behind Duyfken's spoked ship's wheel & brass compass binnacle on the quarterdeck
-      this.helmEyeY = 4.22;
-      this.helmEyeZ = 5.32;
-      this.helmSideMax = 0.16;
+      // Authentic 1606 helmsman position INSIDE Duyfken's 5-arched whipstaff hood, looking forward through the central open arch!
+      this.helmEyeY = 3.45;
+      this.helmEyeZ = 4.76;
+      this.helmSideMax = 0.0;
+      this.helmDefaultPitch = -0.04;
+      this.helmPitchOffset = -0.04;
     } else if (boatId === 'hermione') {
       // Stand directly behind L'Hermione's 1:1 double ship's wheel & compass binnacle on the quarterdeck!
       this.helmEyeY = 6.95;
       this.helmEyeZ = 12.65;
       this.helmSideMax = 0.24;
+      this.helmDefaultPitch = -0.23;
+      this.helmPitchOffset = -0.23;
       this.droneDistance = Math.max(this.droneDistance, 64);
     } else if (boatId === 'victory') {
       // Stand directly behind HMS Victory's 1:1 Royal Navy double wheel & brass binnacle on the quarterdeck!
       this.helmEyeY = 10.72;
       this.helmEyeZ = 15.10;
       this.helmSideMax = 0.28;
+      this.helmDefaultPitch = -0.23;
+      this.helmPitchOffset = -0.23;
       this.droneDistance = Math.max(this.droneDistance, 88);
     } else {
       this.helmEyeY = RIG.helmEyePos[1];
       this.helmEyeZ = RIG.helmEyePos[2];
       this.helmSideMax = 0.44;
+      this.helmDefaultPitch = -0.23;
+      this.helmPitchOffset = -0.23;
     }
   }
   private readonly currentPos = new THREE.Vector3();
@@ -115,7 +124,7 @@ export class CameraController {
 
   public resetHelmLook() {
     this.helmYawOffset = 0;
-    this.helmPitchOffset = -0.23;
+    this.helmPitchOffset = this.helmDefaultPitch;
   }
 
   public update(
