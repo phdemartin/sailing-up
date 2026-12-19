@@ -493,23 +493,23 @@ export class OceanMesh {
               float sternBlend = smoothstep(0.0, 1.35, alongS);
               float decay = ptE / sqrt(1.0 + alongS * 0.14);
 
-              // 19.47 deg Kelvin cusp arm + feather echelon diverging wavelets scaled to vessel beam & length
-              float vArm = 1.02 + alongS * 0.353;
-              float armEnv = exp(-pow((sideW - vArm) / (0.85 + alongS * 0.055), 2.0));
-              float echelon = 0.58 + 0.42 * cos(kTrans * (alongS * 0.58 + sideW * 0.82));
-              float ridge1 = armEnv * echelon * (0.35 + 0.65 * sternBlend);
+              // 19.47 deg Kelvin cusp arm starting cleanly AT the transom (0.42m half-width -> zero detached stern moustaches!)
+              float vArm = 0.42 + alongS * 0.335;
+              float armEnv = exp(-pow((sideW - vArm) / (0.68 + alongS * 0.055), 2.0));
+              float echelon = 0.68 + 0.32 * cos(kTrans * (alongS * 0.58 + sideW * 0.82));
+              float ridge1 = armEnv * echelon * (0.82 + 0.18 * sternBlend);
 
-              float dArm2 = sideW - (vArm + 2.2);
-              float ridge2 = exp(-dArm2 * dArm2 * 0.42) * (0.50 + 0.50 * cos(kTrans * (alongS * 0.52 + sideW * 0.85))) * 0.42 * sternBlend;
+              float dArm2 = sideW - (vArm + 2.0);
+              float ridge2 = exp(-dArm2 * dArm2 * 0.42) * (0.50 + 0.50 * cos(kTrans * (alongS * 0.52 + sideW * 0.85))) * 0.32 * sternBlend;
 
               float insideCone = 1.0 - smoothstep(vArm * 0.72, vArm * 1.04, sideW);
               float transWave = cos(alongS * kTrans) * insideCone * 0.24 * sternBlend;
-              float sternCore = exp(-sideW * sideW * 0.68) * exp(-alongS * 0.065);
+              float sternCore = exp(-sideW * sideW * 0.58) * exp(-alongS * 0.060);
 
-              wakeH += (0.34 * ridge1 + 0.20 * ridge2 + transWave * 1.40) * decay * pow(wakeBeamS, 0.45);
+              wakeH += (0.34 * ridge1 + 0.18 * ridge2 + transWave * 1.40) * decay * pow(wakeBeamS, 0.45);
               float ptFoam = smoothstep(1.8, 5.8, bestSpdKts);
-              ridgeMask = max(ridgeMask, max(0.0, ridge1) * ptFoam * exp(-alongS * 0.055) * min(1.35, pow(wakeBeamS, 0.35)));
-              turbMask = max(turbMask, sternCore * smoothstep(1.6, 5.4, bestSpdKts) * exp(-alongS * 0.042));
+              ridgeMask = max(ridgeMask, max(0.0, ridge1) * ptFoam * 0.64 * exp(-alongS * 0.062) * min(1.35, pow(wakeBeamS, 0.35)));
+              turbMask = max(turbMask, sternCore * smoothstep(1.6, 5.4, bestSpdKts) * exp(-alongS * 0.044));
             }
           }
 
@@ -821,42 +821,66 @@ export class OceanMesh {
         varying float vWakeRidge;
         varying float vWakeTurbulence;
 
-        // Multi-cascade spectral ocean normal map sampling (anti-aliased across distance)
+        // Multi-cascade rotated spectral ocean normal sampling (FFT-inspired multi-directional facets, zero tiling seams)
         vec3 sampleSpectralNormals(vec2 p, float dist, float windNorm, float shelter) {
-          float detailFade = 1.0 - smoothstep(90.0, 2400.0, dist);
+          float detailFade = 1.0 - smoothstep(140.0, 2600.0, dist);
           if (detailFade <= 0.002) return vec3(0.0);
 
           vec2 windPerp = vec2(-uWindTravelDir.y, uWindTravelDir.x);
           vec2 ap = vec2(dot(p, uWindTravelDir), dot(p, windPerp));
           float drift = uRippleDrift;
 
-          // Cascade 1: 36m medium swell chops
-          vec2 uv1 = vec2(ap.x * 0.028 - drift * 0.42, ap.y * 0.024 + drift * 0.07);
+          // Incommensurable rotation matrices so cascades cross naturally like a directional FFT spectrum
+          const mat2 rot2 = mat2( 0.8746, -0.4848,  0.4848,  0.8746); // +29 deg
+          const mat2 rot3 = mat2( 0.7547,  0.6561, -0.6561,  0.7547); // -41 deg
+          const mat2 rot4 = mat2( 0.3907, -0.9205,  0.9205,  0.3907); // +67 deg
+          const mat2 rot5 = mat2(-0.4540,  0.8910, -0.8910, -0.4540); // -117 deg
+
+          // Cascade 1: ~43m broad wind-aligned swell facets
+          vec2 uv1 = vec2(ap.x * 0.023 - drift * 0.38, ap.y * 0.021 + drift * 0.06);
           vec2 n1 = texture2D(uNormalMap, uv1).xy * 2.0 - 1.0;
 
-          vec2 nSum = n1 * 0.62;
+          vec2 nSum = n1 * 0.56;
           if (uDetailOctaves > 1.5) {
-            // Cascade 2: 11m cross-ripples
-            vec2 uv2 = vec2(ap.x * 0.088 - drift * 0.95, ap.y * 0.096 - drift * 0.18);
-            vec2 n2 = texture2D(uNormalMap, uv2 + vec2(0.37, 0.71)).xy * 2.0 - 1.0;
-            float fade2 = 1.0 - smoothstep(45.0, 780.0, dist);
-            nSum += n2 * 0.58 * fade2;
+            // Cascade 2: ~14m cross-swell (+29 deg rotated, subtly domain-warped by Cascade 1)
+            vec2 ap2 = rot2 * ap;
+            vec2 uv2 = vec2(ap2.x * 0.071 - drift * 0.82, ap2.y * 0.076 - drift * 0.19) + n1 * 0.026;
+            vec2 n2Raw = texture2D(uNormalMap, uv2 + vec2(0.37, 0.71)).xy * 2.0 - 1.0;
+            vec2 n2 = n2Raw * rot2;
+            float fade2 = 1.0 - smoothstep(55.0, 820.0, dist);
+            nSum += n2 * 0.52 * fade2;
           }
           if (uDetailOctaves > 2.5) {
-            // Cascade 3: 3.4m steep wind-chop ripples
-            vec2 uv3 = vec2(ap.x * 0.27 - drift * 1.65, ap.y * 0.25 + drift * 0.32);
-            vec2 n3 = texture2D(uNormalMap, uv3 + vec2(0.61, 0.19)).xy * 2.0 - 1.0;
-            float fade3 = 1.0 - smoothstep(20.0, 280.0, dist);
-            nSum += n3 * (0.48 + 0.28 * windNorm) * fade3;
+            // Cascade 3: ~4.7m criss-crossing wind-chop facets (-41 deg rotated)
+            vec2 ap3 = rot3 * ap;
+            vec2 uv3 = vec2(ap3.x * 0.213 - drift * 1.48, ap3.y * 0.227 + drift * 0.31) + n1 * 0.020;
+            vec2 n3Raw = texture2D(uNormalMap, uv3 + vec2(0.61, 0.19)).xy * 2.0 - 1.0;
+            vec2 n3 = n3Raw * rot3;
+            float fade3 = 1.0 - smoothstep(35.0, 520.0, dist);
+            nSum += n3 * (0.44 + 0.24 * windNorm) * fade3;
 
-            // Cascade 4: 1.3m fine capillary wind facets near vessel
-            vec2 uv4 = vec2(ap.x * 0.68 - drift * 2.45, ap.y * 0.64 - drift * 0.45);
-            vec2 n4 = texture2D(uNormalMap, uv4 + vec2(0.17, 0.83)).xy * 2.0 - 1.0;
-            float fade4 = 1.0 - smoothstep(10.0, 130.0, dist);
-            nSum += n4 * (0.34 + 0.26 * windNorm) * fade4;
+            // Cascade 4: ~1.7m fine capillary ripples (+67 deg rotated)
+            vec2 ap4 = rot4 * ap;
+            vec2 uv4 = vec2(ap4.x * 0.587 - drift * 2.25, ap4.y * 0.613 - drift * 0.42);
+            vec2 n4Raw = texture2D(uNormalMap, uv4 + vec2(0.17, 0.83)).xy * 2.0 - 1.0;
+            vec2 n4 = n4Raw * rot4;
+            float fade4 = 1.0 - smoothstep(22.0, 280.0, dist);
+            nSum += n4 * (0.30 + 0.22 * windNorm) * fade4;
+
+            // Cascade 5: ~0.7m crisp micro-capillary facets near camera for realistic silky sun-glitter
+            float fade5 = 1.0 - smoothstep(12.0, 115.0, dist);
+            if (fade5 > 0.01) {
+              vec2 ap5 = rot5 * ap;
+              vec2 uv5 = vec2(ap5.x * 1.37 - drift * 3.15, ap5.y * 1.41 + drift * 0.58);
+              vec2 n5Raw = texture2D(uNormalMap, uv5 + vec2(0.53, 0.29)).xy * 2.0 - 1.0;
+              vec2 n5 = n5Raw * rot5;
+              nSum += n5 * (0.18 + 0.16 * windNorm) * fade5;
+            }
           }
 
-          float amp = (0.48 + 0.70 * windNorm) * (0.48 + 0.52 * shelter) * detailFade;
+          // Smooth distance softening only in the far distance so mid-ground reflections stay rich & continuous
+          float farSoften = mix(1.0, 0.60, smoothstep(340.0, 1500.0, dist));
+          float amp = (0.46 + 0.64 * windNorm) * (0.50 + 0.50 * shelter) * detailFade * farSoften;
           vec2 worldSlope = uWindTravelDir * (nSum.x * amp) + windPerp * (nSum.y * amp);
           return vec3(worldSlope.x, 0.0, worldSlope.y);
         }
@@ -1146,12 +1170,12 @@ export class OceanMesh {
             hullBedShadow = (1.0 - smoothstep(0.62, 1.18, shNorm)) * smoothstep(1.25, 2.2, depthPos) * smoothstep(mix(8.0, 14.5, uTropical), 3.0, depthPos);
           }
 
-          if (uHasRefraction > 0.5 && camDist < 620.0 && vClipPos.w > 0.05) {
+          if (uHasRefraction > 0.5 && camDist < 1200.0 && vClipPos.w > 0.05) {
             // True screen-space optical Snell refraction of underwater hull, keel, rudder & textured seabed
             vec2 screenUv = clamp((vClipPos.xy / max(vClipPos.w, 0.0001)) * 0.5 + 0.5, vec2(0.002), vec2(0.998));
             float sceneDepth0 = linearizeDepth(texture2D(uRefractionDepth, screenUv).r, uCameraNear, uCameraFar);
             float waterThick0 = sceneDepth0 - vViewDepth;
-            float refrDistFade = 1.0 - smoothstep(140.0, 620.0, camDist);
+            float refrDistFade = 1.0 - smoothstep(260.0, 1150.0, camDist);
 
             vec3 viewRefrN = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xyz;
             float refrStrength = (0.015 + 0.018 * chopAmt) * clamp(max(waterThick0, 0.0) * 0.24, 0.0, 1.0) * refrDistFade;
@@ -1163,7 +1187,8 @@ export class OceanMesh {
             vec2 finalRefrUv = useRefrUv ? refrUv : screenUv;
             float waterThickness = max(0.0, useRefrUv ? waterThickR : waterThick0);
 
-            if (waterThickness > 0.004 && waterThickness < mix(10.0, 16.0, uTropical)) {
+            float maxWaterThick = mix(16.0, 32.0, uTropical);
+            if (waterThickness > 0.004 && waterThickness < maxWaterThick) {
               vec3 refrScene = texture2D(uRefractionMap, finalRefrUv).rgb;
               refrScene = refrScene / (1.0 + max(refrScene - 1.5, 0.0) * 0.45);
 
@@ -1180,14 +1205,16 @@ export class OceanMesh {
               vec3 transmittance = exp(-waterThickness * extCoeff);
 
               float edgeGuard = smoothstep(0.004, 0.042, waterThickness);
-              float refrWeight = refrDistFade * edgeGuard * mix(0.86, 0.96, uTropical) * (1.0 - roughSea * 0.78);
+              // Smooth fade-out before maxWaterThick so transparency NEVER cuts off with a hard line!
+              float thickFade = smoothstep(maxWaterThick, maxWaterThick * 0.52, waterThickness);
+              float refrWeight = refrDistFade * edgeGuard * thickFade * mix(0.86, 0.96, uTropical) * (1.0 - roughSea * 0.78);
               waterBody = mix(waterBody, refrScene, transmittance * refrWeight);
 
               // Crisp hairline optical meniscus where calm water meets hull topsides / rocky shore
               float meniscus = smoothstep(0.004, 0.035, waterThickness) * (1.0 - smoothstep(0.045, 0.22, waterThickness)) * refrDistFade * calmCoherence;
               waterBody *= mix(1.0, 0.84, meniscus * 0.65);
             }
-          } else if (uEnableRefraction > 0.5 && depthPos < mix(11.0, 16.0, uTropical) && camDist < 1100.0) {
+          } else if (uHasRefraction < 0.5 && uEnableRefraction > 0.5 && depthPos < mix(11.0, 16.0, uTropical) && camDist < 1100.0) {
             // Unified isotropic Simplex FBM procedural seabed fallback for all maps (LD / disabled refraction pass)
             const mat2 bedRot = mat2(0.848, -0.530, 0.530, 0.848);
             vec2 bp = bedRot * (vWorldPos.xz + uSeabedSeed);
@@ -1225,13 +1252,14 @@ export class OceanMesh {
             seabedCol += uSunColor * causticWeb * smoothstep(mix(10.0, 15.0, uTropical), 0.5, depthPos) * mix(0.30, 0.55, uTropical) * sunVis * uDaylight;
             vec3 extCoeff = mix(vec3(0.56, 0.24, 0.19), vec3(0.28, 0.085, 0.058), uTropical);
             vec3 transmittance = exp(-depthPos * extCoeff);
-            waterBody = mix(waterBody, seabedCol * mix(0.22, 1.0, uDaylight), transmittance * 0.88);
+            float fbDistFade = 1.0 - smoothstep(650.0, 1100.0, camDist);
+            waterBody = mix(waterBody, seabedCol * mix(0.22, 1.0, uDaylight), transmittance * 0.88 * fbDistFade);
           }
 
-          // Aerated turquoise water inside turbulent stern boil & beneath breaking wave crests!
+          // Aerated turquoise water: ONLY inside turbulent boat wake & localized transient breaking patches (never a permanent ribbon along every swell!)
           vec3 aeratedTurquoise = vec3(0.06, 0.34, 0.35);
-          float breakerAeration = clamp(vBreakerFace * 0.42 + vWakeTurbulence * 0.85, 0.0, 0.72);
-          waterBody = mix(waterBody, aeratedTurquoise, breakerAeration * mix(0.04, 1.0, uDaylight));
+          float wakeAeration = clamp(vWakeTurbulence * 0.85, 0.0, 0.72);
+          waterBody = mix(waterBody, aeratedTurquoise, wakeAeration * mix(0.04, 1.0, uDaylight));
 
           // Multi-layer foam maps from GPU lacy foam texture with distance LOD (fast path on mobile & far field)
           vec2 windPerpF = vec2(-uWindTravelDir.y, uWindTravelDir.x);
@@ -1264,94 +1292,151 @@ export class OceanMesh {
             foamCore = clamp(fSample1.g * 0.55 + fSample2.g * 0.58, 0.0, 1.0);
             crestPatch = texture2D(uFoamMap, fCoord * 0.020 + vec2(-uRippleDrift * 0.14, uRippleDrift * 0.04)).r;
             laceDetail = clamp(foamLace * 0.72 + fSample3.r * 0.48 * fineFade, 0.0, 1.0);
-            float streakBand = texture2D(uFoamMap, vec2(fCoord.x * 0.011 - uRippleDrift * 0.22, fCoord.y * 0.055 + fSample1.g * 0.16)).r;
-            float streakMask = smoothstep(0.36, 0.78, streakBand) * (0.32 + 0.68 * laceDetail);
-            float streakStrength = smoothstep(23.5, 36.0, uWindSpeed) * smoothstep(0.28, 0.62, vShelter) * mix(1.0, 0.4, uFreshwater);
-            langmuirStreaks = streakMask * streakStrength * 0.48;
+            // Ultra-fine wind-blown foam filaments ("filaments dans le lit du vent") stretched along the wind direction (> 22 kts)
+            float streakBand = texture2D(uFoamMap, vec2(fCoord.x * 0.016 - uRippleDrift * 0.26, fCoord.y * 0.135 + fSample1.g * 0.22)).r;
+            float streakBand2 = texture2D(uFoamMap, vec2(fCoord.x * 0.028 - uRippleDrift * 0.34, fCoord.y * 0.240 - fSample2.r * 0.18)).r;
+            float fineVein = pow(laceDetail, 1.85) * smoothstep(0.38, 0.80, streakBand * 0.62 + streakBand2 * 0.48);
+            float streakStrength = smoothstep(22.0, 36.0, uWindSpeed) * smoothstep(0.28, 0.65, vShelter) * mix(1.0, 0.35, uFreshwater);
+            langmuirStreaks = fineVein * streakStrength * 0.34;
           }
 
-          // Dynamic Beaufort white horses ("moutons") — 3 varied scales + true constructive cross-wave peak breakers
-          float galeSheet = smoothstep(24.0, 36.0, uWindSpeed) * vShelter;
-          float beaufortAmt = smoothstep(9.5, 19.5, uWindSpeed) * (0.35 + 0.65 * vShelter) * mix(1.0, 0.55, uFreshwater);
+          // Dynamic Beaufort white horses ("moutons") — pure-white leading lips with progressive lacy fade behind!
+          float galeSheet = smoothstep(18.0, 34.0, uWindSpeed) * vShelter;
+          float beaufortAmt = smoothstep(9.5, 22.0, uWindSpeed) * (0.35 + 0.65 * vShelter) * mix(1.0, 0.55, uFreshwater);
           float whiteHorseSpots = 0.0;
           if (beaufortAmt > 0.01) {
             // Organic domain warp so breaking lips are jagged & frothy, never smooth ovals
             vec2 warp = vec2((foamCore - 0.5) * 1.35, (foamLace - 0.5) * 1.15);
             vec2 fcW = fCoord + warp;
 
-            // Match exact dispersion phase speeds of our 3D Gerstner wind-wave bands (25.5m -> 6.4 m/s, 16.8m -> 4.8 m/s, 7.4-11.2m -> 3.7 m/s)
-            // Compact, short-crested white horses with power-law size variety (many tiny crisp tips, some medium, rare larger ones)
-            // Layer 1: Rare larger breaking wave tips (~2.5-4m wide, compact)
-            vec2 uvL = vec2((fcW.x - 6.4 * uTime) * 0.068, fcW.y * 0.078);
+            // Layer 1: Larger breaking wave lips (~4-6m along crest): pure bright white front lip -> progressive lacy fade behind
+            vec2 uvL = vec2((fcW.x - 6.4 * uTime) * 0.062, fcW.y * 0.072);
             vec2 cL = floor(uvL);
             vec2 fL = fract(uvL);
             float l1 = fract(sin(dot(cL, vec2(127.1, 311.7))) * 43758.5453);
             float l2 = fract(sin(dot(cL, vec2(269.5, 183.3))) * 43758.5453);
             float l3 = fract(sin(dot(cL, vec2(419.2, 371.9))) * 43758.5453);
-            float lifeL = smoothstep(mix(0.84, 0.46, beaufortAmt), mix(0.98, 0.78, beaufortAmt), sin(uTime * (0.65 + l3 * 0.55) + l1 * 6.28318));
-            vec2 dL = fL - vec2(0.20 + 0.60 * l1, 0.20 + 0.60 * l2);
-            float shapeL = length(vec2(dL.x * 7.2, dL.y * 2.55));
-            float szL = mix(0.18, 0.36, beaufortAmt) * (0.40 + 0.90 * l3 * l3);
-            float spotLarge = smoothstep(szL, szL * 0.14, shapeL - (foamCore - 0.48) * 0.28) * lifeL;
+            float lifeL = smoothstep(mix(0.76, 0.28, beaufortAmt), mix(0.96, 0.66, beaufortAmt), sin(uTime * (0.65 + l3 * 0.55) + l1 * 6.28318));
+            vec2 dL = fL - vec2(0.24 + 0.52 * l1, 0.22 + 0.56 * l2);
+            float szL = mix(0.24, 0.44, beaufortAmt) * (0.50 + 0.78 * l3 * l3);
+            float leadL = smoothstep(szL * 0.78, szL * 0.14, length(vec2((dL.x - szL * 0.08) * 3.8, dL.y * 1.85)) - (foamCore - 0.48) * 0.18);
+            float tailL = smoothstep(szL * 1.15, szL * 0.18, length(vec2((dL.x + szL * 0.16) * 2.2, dL.y * 1.70)) - (foamLace - 0.46) * 0.28) * smoothstep(-szL * 0.85, szL * 0.14, dL.x) * laceDetail * 0.68;
+            float spotLarge = max(leadL, tailL) * lifeL;
 
-            // Layer 2: Medium compact white horses (~1.2-2.4m wide)
-            vec2 uvM = vec2((fcW.x - 4.8 * uTime) * 0.130 + 13.7, fcW.y * 0.140 + 5.3);
+            // Layer 2: Medium compact white horses (~2-3.5m wide, pure white front lip + fading lacy tail)
+            vec2 uvM = vec2((fcW.x - 4.8 * uTime) * 0.120 + 13.7, fcW.y * 0.130 + 5.3);
             vec2 cM = floor(uvM);
             vec2 fM = fract(uvM);
             float m1 = fract(sin(dot(cM, vec2(113.5, 271.9))) * 43758.5453);
             float m2 = fract(sin(dot(cM, vec2(307.1, 149.7))) * 43758.5453);
             float m3 = fract(sin(dot(cM, vec2(211.3, 401.1))) * 43758.5453);
-            float lifeM = smoothstep(mix(0.78, 0.30, beaufortAmt), mix(0.96, 0.68, beaufortAmt), sin(uTime * (0.95 + m3 * 0.75) + m1 * 6.28318));
-            vec2 dM = fM - vec2(0.18 + 0.64 * m1, 0.18 + 0.64 * m2);
-            float shapeM = length(vec2(dM.x * 6.5, dM.y * 2.75));
-            float szM = mix(0.16, 0.30, beaufortAmt) * (0.38 + 0.92 * m2 * m2);
-            float spotMed = smoothstep(szM, szM * 0.14, shapeM - (foamCore - 0.48) * 0.24) * lifeM;
+            float lifeM = smoothstep(mix(0.72, 0.22, beaufortAmt), mix(0.94, 0.58, beaufortAmt), sin(uTime * (0.95 + m3 * 0.75) + m1 * 6.28318));
+            vec2 dM = fM - vec2(0.22 + 0.56 * m1, 0.20 + 0.60 * m2);
+            float szM = mix(0.22, 0.38, beaufortAmt) * (0.48 + 0.80 * m2 * m2);
+            float leadM = smoothstep(szM * 0.78, szM * 0.14, length(vec2((dM.x - szM * 0.08) * 3.6, dM.y * 1.95)) - (foamCore - 0.48) * 0.16);
+            float tailM = smoothstep(szM * 1.12, szM * 0.18, length(vec2((dM.x + szM * 0.15) * 2.1, dM.y * 1.80)) - (foamLace - 0.46) * 0.26) * smoothstep(-szM * 0.85, szM * 0.14, dM.x) * laceDetail * 0.64;
+            float spotMed = max(leadM, tailM) * lifeM;
 
-            // Layer 3: Abundant tiny crisp white tips & flecks (~0.5-1.1m wide)
-            vec2 uvS = vec2((fcW.x - 3.7 * uTime) * 0.235 + 31.1, fcW.y * 0.245 + 19.4);
+            // Layer 3: Abundant tiny crisp white tips & flecks (~0.7-1.4m wide)
+            vec2 uvS = vec2((fcW.x - 3.7 * uTime) * 0.225 + 31.1, fcW.y * 0.235 + 19.4);
             vec2 cS = floor(uvS);
             vec2 fS = fract(uvS);
             float s1 = fract(sin(dot(cS, vec2(173.3, 229.7))) * 43758.5453);
             float s2 = fract(sin(dot(cS, vec2(353.9, 107.3))) * 43758.5453);
             float s3 = fract(sin(dot(cS, vec2(277.1, 461.9))) * 43758.5453);
-            float lifeS = smoothstep(mix(0.76, 0.26, beaufortAmt), mix(0.95, 0.64, beaufortAmt), sin(uTime * (1.35 + s3 * 0.95) + s1 * 6.28318));
-            vec2 dS = fS - vec2(0.16 + 0.68 * s1, 0.16 + 0.68 * s2);
-            float shapeS = length(vec2(dS.x * 5.8, dS.y * 3.00));
-            float szS = mix(0.14, 0.26, beaufortAmt) * (0.38 + 0.88 * s3 * s3);
-            float spotSmall = smoothstep(szS, szS * 0.14, shapeS - (foamLace - 0.48) * 0.20) * lifeS;
+            float lifeS = smoothstep(mix(0.70, 0.20, beaufortAmt), mix(0.92, 0.56, beaufortAmt), sin(uTime * (1.35 + s3 * 0.95) + s1 * 6.28318));
+            vec2 dS = fS - vec2(0.18 + 0.64 * s1, 0.18 + 0.64 * s2);
+            float shapeS = length(vec2(dS.x * 3.8, dS.y * 2.2));
+            float szS = mix(0.18, 0.32, beaufortAmt) * (0.46 + 0.80 * s3 * s3);
+            float spotSmall = smoothstep(szS, szS * 0.14, shapeS - (foamLace - 0.46) * 0.22) * lifeS;
 
-            // True constructive cross-wave peak whitecaps: breaks right at the apex where crossing Gerstner waves sum!
+            // Near the boat, keep 2D white horses subtle so real 3D spilling breakers dominate; keep scattered whitecaps toward horizon
             float peakHeightNorm = vCrestHeight / max(0.32, uWindSpeed * 0.055);
-            float crossPeak = smoothstep(0.58, 1.05, peakHeightNorm) * smoothstep(0.26, 0.72, vJacobianFoam + vBreakerFace * 0.4);
-            float crossPeakHorse = crossPeak * smoothstep(0.46, 0.78, foamCore * 0.65 + foamLace * 0.45) * beaufortAmt * (1.0 - smoothstep(140.0, 340.0, camDist));
-
-            // Near the boat, strictly keep white horses riding on actual 3D wave crests (never in troughs!),
-            // smoothly blending to horizon-wide scattered white horses further out
-            float nearCrestGate = smoothstep(0.06, 0.44, peakHeightNorm);
-            float crestWeight = mix(nearCrestGate, 1.0, smoothstep(85.0, 280.0, camDist));
+            float nearCrestGate = smoothstep(0.22, 0.62, peakHeightNorm);
+            float nearAtten = mix(0.45, 1.0, smoothstep(55.0, 220.0, camDist));
+            float crestWeight = mix(nearCrestGate * nearAtten, 1.0, smoothstep(95.0, 290.0, camDist));
             float horizonFade = 1.0 - smoothstep(1000.0, 3000.0, camDist);
-            whiteHorseSpots = max(crossPeakHorse, max(spotLarge, max(spotMed * 0.95, spotSmall * 0.88)) * crestWeight) * horizonFade;
+            whiteHorseSpots = max(spotLarge, max(spotMed * 0.92, spotSmall * 0.86)) * crestWeight * horizonFade;
           }
 
-          // Heavy-gale (Force 7-8) spilling breakers & lacy sheets
-          float breakingMask = vJacobianFoam * smoothstep(0.24, 0.76, crestPatch * 0.45 + laceDetail * 0.78);
-          float spillMask = vBreakerFace * smoothstep(0.22, 0.68, crestPatch * 0.48 + foamLace * 0.74);
-          float crestLip = max(whiteHorseSpots, smoothstep(0.32, 0.68, max(breakingMask, spillMask * 1.12)) * (0.55 + 0.45 * foamCore) * galeSheet);
-          float spillCascade = smoothstep(0.22, 0.58, spillMask) * (0.45 + 0.55 * laceDetail) * 0.85 * galeSheet;
-          float trailLace = smoothstep(0.16, 0.48, breakingMask) * laceDetail * 0.68 * galeSheet;
-          float whitecap = clamp(max(crestLip, max(spillCascade, trailLace)), 0.0, 0.98);
+          // PHYSICALLY-BASED 3D SPILLING BREAKERS (active > 22 kts, keeping 0-22 kts untouched & photorealistic!):
+          // 1) Forward-surging frothy cascade (V_orb > C: advects slightly faster than wave down the steep leeward front face, never flat blobs!)
+          // 2) Slow-drifting lacy foam trail left behind on the crest & rear slope as bubbles dissolve
+          float breakWind = smoothstep(22.0, 36.0, uWindSpeed) * (0.35 + 0.65 * vShelter) * mix(1.0, 0.5, uFreshwater);
+          float activeBreak = 0.0;
+          float dissolveTrail = 0.0;
+          if (breakWind > 0.01) {
+            // True 3D wave face orientation relative to wave propagation (+uWindTravelDir):
+            // > 0 = steep forward/leeward face pitching DOWN toward trough; < 0 = windward back slope behind crest
+            float leewardSlope = dot(vNormal.xz, uWindTravelDir);
+            float crestNorm = vCrestHeight / max(0.32, uWindSpeed * 0.054);
+            float onForwardFace = smoothstep(0.06, 0.68, crestNorm);
+            float onCrestTop = smoothstep(0.28, 0.85, crestNorm);
 
-          // Multi-band rolling beach surf + boiling cliff/reef surge foam
-          float beachZone = (1.0 - smoothstep(-0.35, 6.2, vDepth)) * (1.0 - vRockSlope * 0.50);
-          float rollPhase = vDepth * 1.45 + uTime * 1.65 + fSample1.g * 2.1;
-          float rollCrests = pow(max(0.0, sin(rollPhase)), 2.5);
-          float swashWeb = (1.0 - smoothstep(0.0, 2.8, vDepth)) * (0.38 + 0.62 * foamLace);
-          float beachSurf = beachZone * max(rollCrests * (0.62 + 0.38 * foamCore), swashWeb * 0.85) * (0.28 + 0.72 * vShelter);
+            // Warp coordinates with fine foam lace so edges are ALWAYS ragged frothy bubbles (NEVER smooth snow-blobs!)
+            vec2 lacyWarp = vec2((foamLace - 0.5) * 2.8, (foamCore - 0.5) * 2.4);
+            vec2 fcB = fCoord + lacyWarp;
 
-          float rockZone = (1.0 - smoothstep(-1.1, 5.2, vDepth)) * smoothstep(0.22, 0.68, vRockSlope);
-          float rockPulse = 0.50 + 0.50 * sin(uTime * 1.85 - vDepth * 2.0 + fSample1.r * 3.8);
-          float cliffBreaker = rockZone * rockPulse * (0.45 + 0.55 * foamLace) * (0.35 + 0.65 * vShelter);
-          float shoreFoam = max(beachSurf, cliffBreaker * 1.18) * mix(1.0, 0.25, uFreshwater);
+            // Forward-surging breaker cells moving slightly FASTER than the big swell (~15 m/s -> V_orb > C!)
+            // Wide along crest at top, tapering into narrow forward-sliding fingers as they cascade down the front face!
+            vec2 surgeUv = vec2((fcB.x - 15.2 * uTime) * 0.036, fcB.y * 0.032);
+            vec2 surgeUv2 = vec2((fcB.x - 16.4 * uTime) * 0.068 + 5.7, fcB.y * 0.075 - 3.1);
+            float surgeNoise = oceanSnoise(surgeUv) * 0.58 + oceanSnoise(surgeUv2) * 0.42;
+            float surgeGate = smoothstep(mix(0.68, 0.50, breakWind), mix(0.88, 0.76, breakWind), surgeNoise);
+
+            // 1. FORWARD CASCADING FOAM LIP: bright frothy whitewater surging DOWN the steep forward face!
+            // Strictly multiplied by frothy foam texture so it NEVER turns into flat solid snow patches!
+            float forwardFaceMask = smoothstep(0.05, 0.24, leewardSlope) * onForwardFace;
+            // Taper narrower as it slides lower down the front face toward the trough
+            float taperMask = smoothstep(mix(0.45, 0.15, crestNorm), 0.78, surgeNoise);
+            float frothyBreak = smoothstep(0.26, 0.76, foamCore * 0.68 + foamLace * 0.52);
+            activeBreak = clamp(forwardFaceMask * surgeGate * taperMask * frothyBreak * breakWind * 1.35, 0.0, 0.94);
+
+            // 2. SLOW-DRIFTING LACY TRAIL STRETCHING BACK BEHIND THE CREST (~1.8 m/s drift -> visibly trails behind the wave!)
+            vec2 trailUv = vec2((fcB.x - 1.8 * uTime) * 0.024, fcB.y * 0.065);
+            float trailNoise = oceanSnoise(trailUv);
+            float trailGate = smoothstep(0.46, 0.78, trailNoise);
+            float behindCrest = smoothstep(0.10, -0.05, leewardSlope) * onCrestTop;
+            float trailFade = behindCrest * trailGate * smoothstep(0.38, 0.84, laceDetail * 0.82 + foamLace * 0.36);
+
+            // 3. WIND-SHEARED FILAMENTS streaming fore & aft off breaking crests
+            float crestFilaments = onForwardFace * surgeGate * pow(laceDetail, 1.75)
+              * smoothstep(0.38, 0.80, texture2D(uFoamMap, vec2(fCoord.x * 0.022 - uRippleDrift * 0.32, fCoord.y * 0.19 + fSample1.r * 0.24)).r);
+            dissolveTrail = clamp((trailFade * 0.48 + crestFilaments * 0.52) * breakWind, 0.0, 0.72);
+
+            // Subtle localized turquoise aeration strictly beneath the forward spilling cascade
+            float localAer = clamp((activeBreak * 0.24 + trailFade * 0.08) * (1.0 - smoothstep(140.0, 420.0, camDist)), 0.0, 0.15);
+            waterBody = mix(waterBody, aeratedTurquoise, localAer * mix(0.04, 1.0, uDaylight));
+          }
+
+          float crestLip = max(whiteHorseSpots, activeBreak);
+          float whitecap = clamp(max(crestLip, dissolveTrail), 0.0, 0.98);
+
+          // Miche Criterion (1944) shallow-water shoaling breakers (H / D >= 0.8) + compressed rolling beach surf & swash!
+          float beachZone = (1.0 - smoothstep(-0.25, 7.5, vDepth)) * (1.0 - vRockSlope * 0.52);
+          // 1) True 3D Miche shoaling trigger: real incoming swells break dynamically when wave height approaches 0.8 * depth!
+          float localWaveH = max(0.0, vCrestHeight * 2.0);
+          float micheRatio = localWaveH / max(0.40, vDepth);
+          float micheTrigger = smoothstep(0.42, 0.82, micheRatio) * smoothstep(0.15, 1.1, vDepth) * (1.0 - smoothstep(4.5, 9.5, vDepth));
+          float micheCrestFoam = micheTrigger * smoothstep(0.24, 0.72, foamCore * 0.72 + foamLace * 0.45) * (0.35 + 0.65 * vShelter);
+
+          // 2) Compressed shoaling wave trains (wavelength shortens as sqrt(depth) near the beach, bright white leading lip!)
+          float shoalCoord = sqrt(max(0.12, vDepth)) * 3.15;
+          float rollPhase = shoalCoord + uTime * (1.55 + 0.45 * windNorm) + fSample1.g * 1.65;
+          float rollSin = max(0.0, sin(rollPhase));
+          float rollLip = pow(rollSin, 4.2) * (0.68 + 0.32 * foamCore);
+          float rollTrail = pow(max(0.0, sin(rollPhase - 0.55)), 2.2) * laceDetail * 0.58;
+          // Pulsing translucent swash lace washing gently up & down the beach edge (0..2.6m depth)
+          float swashPulse = 0.62 + 0.38 * sin(uTime * 1.15 + fSample2.r * 2.4);
+          float swashWeb = (1.0 - smoothstep(0.0, 2.6, vDepth)) * smoothstep(0.22, 0.78, foamLace * 0.85 + foamCore * 0.30) * swashPulse;
+          float windSurfAmp = mix(0.32, 1.0, smoothstep(4.0, 22.0, uWindSpeed)) * (0.28 + 0.72 * vShelter);
+          float beachSurf = max(micheCrestFoam * 1.15, beachZone * max(max(rollLip, rollTrail), swashWeb * 0.88) * windSurfAmp);
+
+          // Energetic plunging/surging whitewater on steep rocky cliffs & reefs
+          float rockZone = (1.0 - smoothstep(-1.1, 5.8, vDepth)) * smoothstep(0.22, 0.68, vRockSlope);
+          float rockPulse = 0.46 + 0.54 * sin(uTime * 1.85 - sqrt(max(0.15, vDepth)) * 2.8 + fSample1.r * 3.6);
+          float cliffBreaker = rockZone * max(rockPulse, micheTrigger * 0.9) * (0.48 + 0.52 * foamLace) * (0.35 + 0.65 * vShelter);
+          float shoreFoam = clamp(max(beachSurf, cliffBreaker * 1.18) * mix(1.0, 0.25, uFreshwater), 0.0, 0.98);
 
           // Hull-waterline contact foam collar + per-pixel bow moustache + Kelvin V-wake + stern lacy foam
           float roughWakeBoost = 1.0 + 0.34 * galeFrag;
@@ -1424,31 +1509,30 @@ export class OceanMesh {
             sunWaterShadow = sampleSunWaterShadow(vWorldPos, N) * sunVis * smoothstep(0.05, 0.35, uDaylight);
           }
 
-          // Directional wave-slope & trough chiaroscuro relief lighting across every wave facet
+          // Directional wave-slope & trough chiaroscuro relief lighting (balanced so crests never look like light-blue bands!)
           float waveSlopeLight = clamp(dot(N, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
-          float troughShade = mix(0.70, 1.18, smoothstep(-0.85, 1.15, vCrestHeight));
-          float facetRelief = mix(0.74, 1.24, waveSlopeLight) * troughShade;
-          waterBody *= mix(1.0, facetRelief, 0.68);
+          float troughShade = mix(0.74, 1.08, smoothstep(-0.85, 1.15, vCrestHeight));
+          float facetRelief = mix(0.78, 1.20, waveSlopeLight) * troughShade;
+          waterBody *= mix(1.0, facetRelief, 0.62);
           waterBody *= mix(1.0, 0.72, sunWaterShadow * 0.85);
 
-          // Deep Emerald-Turquoise Subsurface Scattering through elevated wave crests
-          float backScatter = pow(clamp(dot(V, normalize(-uSunDir + N * 0.44)), 0.0, 1.0), 2.8);
+          // Deep Emerald-Turquoise Subsurface Scattering through elevated wave crests (restrained in deep/overcast open sea!)
+          float backScatter = pow(clamp(dot(V, normalize(-uSunDir + N * 0.44)), 0.0, 1.0), 3.0);
           float posCrestH = max(0.0, vCrestHeight);
-          float crestThin = clamp(posCrestH * 0.70 + max(0.0, vJacobianFoam * 0.38), 0.0, 1.35);
-          float topLight = waveSlopeLight * smoothstep(0.08, 0.95, posCrestH);
+          float crestThin = clamp(posCrestH * 0.55 + max(0.0, vJacobianFoam * 0.28), 0.0, 1.15);
+          float topLight = waveSlopeLight * smoothstep(0.18, 1.15, posCrestH);
           vec3 sssTint = mix(
-            mix(vec3(0.018, 0.30, 0.19), vec3(0.05, 0.38, 0.26), shallowT),
-            mix(vec3(0.02, 0.42, 0.44), vec3(0.06, 0.54, 0.50), shallowT),
+            mix(vec3(0.014, 0.24, 0.17), vec3(0.04, 0.34, 0.24), shallowT),
+            mix(vec3(0.012, 0.24, 0.29), vec3(0.05, 0.46, 0.44), shallowT),
             uTropical
           );
-          // Subtle wave-crest subsurface scatter (vibrant in tropical/shallow water, restrained in deep Atlantic/Nordic seas)
-          float sssDepthAtten = mix(0.32 + 0.68 * shallowT, 1.0, uTropical);
-          waterBody += sssTint * (backScatter * 1.05 + topLight * 0.14) * crestThin * uSunColor * sssDepthAtten
-                     * (0.25 + 0.75 * clamp(uSunDir.y * 2.0, 0.0, 1.0)) * mix(0.18, 1.0, uDaylight) * (0.25 + 0.75 * sunClear) * (1.0 - totalFoam * 0.70) * (1.0 - sunWaterShadow * 0.70);
+          float sssDepthAtten = mix(0.24 + 0.76 * shallowT, 0.34 + 0.66 * shallowT, uTropical) * (0.28 + 0.72 * sunClear);
+          waterBody += sssTint * (backScatter * 0.90 + topLight * 0.10) * crestThin * uSunColor * sssDepthAtten
+                     * (0.25 + 0.75 * clamp(uSunDir.y * 2.0, 0.0, 1.0)) * mix(0.18, 1.0, uDaylight) * (1.0 - totalFoam * 0.70) * (1.0 - sunWaterShadow * 0.70);
 
-          // Rough choppy wave facets break up grazing sky-mirror glare so open sea keeps its deep navy blue!
-          float fresnelWeight = mix(0.84, 0.38, roughSea);
-          vec3 color = mix(waterBody, reflColor * mix(1.0, 0.90, sunWaterShadow * 0.65), clamp(fresnel * fresnelWeight, 0.02, mix(0.84, 0.46, roughSea)));
+          // Smooth Schlick Fresnel blending: deep cobalt troughs when looking down, silky sky/cloud reflections toward the horizon!
+          float fresnelWeight = mix(0.88, 0.56, roughSea);
+          vec3 color = mix(waterBody, reflColor * mix(1.0, 0.90, sunWaterShadow * 0.65), clamp(fresnel * fresnelWeight, 0.03, mix(0.88, 0.64, roughSea)));
 
           // Hull-waterline contact shadow (ambient occlusion beneath flared bow, counter stern & topsides)
           if (camDist < 180.0 && bFwd > -8.0 && bFwd < 8.4) {
@@ -1460,13 +1544,13 @@ export class OceanMesh {
             color *= (1.0 - aoAmt);
           }
 
-          // Physically-based GGX Sun & Moon glitter (softly suppressed inside hull/sail shadow)
+          // Physically-based dual-lobe GGX Sun & Moon glitter (crisp micro-facet sparkle + silky broad swell sheen)
           vec3 H = normalize(uSunDir + V);
           float NoH = max(dot(N, H), 0.0);
           float NoL = max(dot(N, uSunDir), 0.0);
-          float roughTight = mix(0.032, 0.078, windNorm);
-          float ggxTight = ggxDistribution(NoH, roughTight) * 0.062;
-          float ggxBroad = ggxDistribution(NoH, 0.15) * 0.045;
+          float roughTight = mix(0.022, 0.056, windNorm);
+          float ggxTight = ggxDistribution(NoH, roughTight) * 0.074;
+          float ggxBroad = ggxDistribution(NoH, 0.145) * 0.042;
           color += uSunColor * (ggxTight + ggxBroad) * NoL * (1.0 - totalFoam * 0.90) * sunVis * (1.0 - sunWaterShadow * 0.82);
 
           // Composite luminous crisp white sea foam & white horses with high contrast against deep navy sea
