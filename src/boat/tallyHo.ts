@@ -725,7 +725,7 @@ export class TallyHoBoat {
         this.sternLanternLight.position.set(0, 7.8, 23.2);
         this.sternLanternLight.distance = 20;
       } else if (boatId === 'duyfken') {
-        this.sternLanternLight.position.set(0, 6.2, 9.4);
+        this.sternLanternLight.position.set(0, 6.25, 12.15);
         this.sternLanternLight.distance = 12;
       } else {
         this.sternLanternLight.intensity = 0;
@@ -4820,7 +4820,7 @@ export class TallyHoBoat {
       : isFrigate
         ? ([0.62, 11.30, 26.33] as const)
       : isDutchJacht
-        ? ([0.32, 7.65, 10.65] as const)
+        ? ([0.32, 7.65, 13.28] as const)
         : JOHANNA_RIG.ensignStaffTop;
     const bot = isVic
       ? ([0.68, 14.40, 33.65] as const)

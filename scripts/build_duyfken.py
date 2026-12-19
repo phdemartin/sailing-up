@@ -401,10 +401,34 @@ def duyf_hull_w(y: float, u: float) -> float:
     if u < 0.52:
         v = (u - 0.08) / 0.44
         return hb * (0.30 + 0.70 * (math.sin(v * math.pi * 0.5) ** 0.75))
-    # Smooth, continuous Dutch tumblehome (no sudden kink!)
+    # Smooth, continuous Dutch tumblehome — extra graceful pinch at the high pointed Dutch stern (spiegel)!
     v = (u - 0.52) / 0.48
     tumble = 0.44 * (1.0 - 0.58 * smoothstep(0.18, 0.85, t))
-    return max(0.45, hb * (1.0 - tumble * (v ** 1.18)))
+    stern_pinch = 0.24 * (1.0 - smoothstep(0.0, 0.28, t)) * (max(0.0, v) ** 1.35)
+    return max(0.32, hb * (1.0 - (tumble + stern_pinch) * (v ** 1.18)))
+
+
+def duyf_stern_rake_dy(z: float) -> float:
+    """Authentic 1606 Dutch concave counter stern rake: dramatic ~2.7m sweep from waterline (z=0) to pointed taffrail (z=5.36m)."""
+    if z <= 0.0:
+        return 0.0
+    f = z / 5.0
+    return -(0.65 * f + 1.85 * (f ** 1.72))
+
+
+def duyf_stern_rake_tilt_x(z: float) -> float:
+    """Local aft-rake pitch angle (radians around X) of the concave transom at height z."""
+    dz = 0.05
+    slope = -(duyf_stern_rake_dy(z + dz) - duyf_stern_rake_dy(max(0.0, z - dz))) / (2.0 * dz)
+    return math.atan2(slope, 1.0)
+
+
+def duyf_y_with_rake(y: float, z: float) -> float:
+    """Smoothly blends the concave counter-stern aft rake from y=-4.50 (0%) to Y_STERN (100%)."""
+    if y >= -4.50 or z <= 0.0:
+        return y
+    w = max(0.0, min(1.0, (-4.50 - y) / (-4.50 - Y_STERN))) ** 1.5
+    return y + w * duyf_stern_rake_dy(z)
 
 
 def smooth_obj(obj):
@@ -429,15 +453,18 @@ def add_box(name, loc, size, mat, rot=(0.0, 0.0, 0.0)):
     return obj
 
 
-def add_stern_plaque(name, y_pos, z_center, width, height, mat):
-    """Creates a clean upright planar plaque facing -Y (aft) with exact upright 0..1 UVs."""
+def add_stern_plaque(name, y_pos, z_center, width, height, mat, follow_rake=True):
+    """Creates a clean planar plaque facing -Y (aft) with exact upright 0..1 UVs, optionally matching the concave stern rake."""
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
     hw, hh = width * 0.5, height * 0.5
-    v0 = bm.verts.new((-hw, y_pos, z_center - hh))
-    v1 = bm.verts.new((hw, y_pos, z_center - hh))
-    v2 = bm.verts.new((hw, y_pos, z_center + hh))
-    v3 = bm.verts.new((-hw, y_pos, z_center + hh))
+    z_bot, z_top = z_center - hh, z_center + hh
+    y_bot = (y_pos + duyf_stern_rake_dy(z_bot)) if follow_rake else y_pos
+    y_top = (y_pos + duyf_stern_rake_dy(z_top)) if follow_rake else y_pos
+    v0 = bm.verts.new((-hw, y_bot, z_bot))
+    v1 = bm.verts.new((hw, y_bot, z_bot))
+    v2 = bm.verts.new((hw, y_top, z_top))
+    v3 = bm.verts.new((-hw, y_top, z_top))
     f = bm.faces.new((v0, v1, v2, v3))
     for loop, uv in zip(f.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
         loop[uv_layer].uv = uv
@@ -465,11 +492,13 @@ def add_curved_strake(name, u_val, thickness_x, height_z, mat, y_start=Y_STERN, 
             x_in = side * max(0.0, w - 0.04)
             x_out = side * (w + thickness_x)
             hz = height_z * 0.5
+            yr_lo = duyf_y_with_rake(y, z - hz)
+            yr_hi = duyf_y_with_rake(y, z + hz)
             r = [
-                bm.verts.new((x_in, y, z - hz)),
-                bm.verts.new((x_out, y, z - hz)),
-                bm.verts.new((x_out, y, z + hz)),
-                bm.verts.new((x_in, y, z + hz)),
+                bm.verts.new((x_in, yr_lo, z - hz)),
+                bm.verts.new((x_out, yr_lo, z - hz)),
+                bm.verts.new((x_out, yr_hi, z + hz)),
+                bm.verts.new((x_in, yr_hi, z + hz)),
             ]
             rings.append(r)
         for i in range(steps):
@@ -509,8 +538,9 @@ def build_duyfken_hull(mats):
             u = j / n_u
             z = kz + (sz - kz) * u
             w = 0.0 if i == n_y else duyf_hull_w(y, u)
-            p_row.append(bm.verts.new((-w, y, z)))
-            s_row.append(bm.verts.new((w, y, z)))
+            yr = duyf_y_with_rake(y, z)
+            p_row.append(bm.verts.new((-w, yr, z)))
+            s_row.append(bm.verts.new((w, yr, z)))
         port_grid.append(p_row)
         stbd_grid.append(s_row)
 
@@ -583,15 +613,17 @@ def build_duyfken_hull(mats):
         u_top = 1.0 + (z_top - z_bot) / max(1.0, z_bot - kz_h)
         w_bot = duyf_hull_w(yy, 1.0)
         w_top = duyf_hull_w(yy, u_top)
-        sc_p_bot.append(bm_sc.verts.new((-w_bot, yy, z_bot)))
-        sc_p_top.append(bm_sc.verts.new((-w_top, yy, z_top)))
-        sc_s_bot.append(bm_sc.verts.new((w_bot, yy, z_bot)))
-        sc_s_top.append(bm_sc.verts.new((w_top, yy, z_top)))
+        yr_bot = duyf_y_with_rake(yy, z_bot)
+        yr_top = duyf_y_with_rake(yy, z_top)
+        sc_p_bot.append(bm_sc.verts.new((-w_bot, yr_bot, z_bot)))
+        sc_p_top.append(bm_sc.verts.new((-w_top, yr_top, z_top)))
+        sc_s_bot.append(bm_sc.verts.new((w_bot, yr_bot, z_bot)))
+        sc_s_top.append(bm_sc.verts.new((w_top, yr_top, z_top)))
         # Inner red lining of the stern castle bulwark
-        sc_pin_bot.append(bm_sc.verts.new((-(w_bot - 0.14), yy, z_bot)))
-        sc_pin_top.append(bm_sc.verts.new((-(w_top - 0.14), yy, z_top)))
-        sc_sin_bot.append(bm_sc.verts.new(((w_bot - 0.14), yy, z_bot)))
-        sc_sin_top.append(bm_sc.verts.new(((w_top - 0.14), yy, z_top)))
+        sc_pin_bot.append(bm_sc.verts.new((-(w_bot - 0.14), yr_bot, z_bot)))
+        sc_pin_top.append(bm_sc.verts.new((-(w_top - 0.14), yr_top, z_top)))
+        sc_sin_bot.append(bm_sc.verts.new(((w_bot - 0.14), yr_bot, z_bot)))
+        sc_sin_top.append(bm_sc.verts.new(((w_top - 0.14), yr_top, z_top)))
 
     # Material indices on SternCastle: 0 = dutch_frieze, 1 = dutch_red (inner), 2 = oak_dark (cap/transom)
     for i in range(sc_steps):
@@ -749,7 +781,7 @@ def build_duyfken_hull(mats):
                 u = j / n_u
                 z = kz + (sz - kz) * u
                 w = 0.0 if i == n_y else max(0.0, duyf_hull_w(y, u) - 0.16)
-                row.append(bm_in.verts.new((side * w, y, z)))
+                row.append(bm_in.verts.new((side * w, duyf_y_with_rake(y, z), z)))
             in_grid.append(row)
         for i in range(n_y):
             for k in range(len(in_grid[i]) - 1):
@@ -774,9 +806,9 @@ def build_duyfken_hull(mats):
     # Continuous sculpted external timber keel -> curved forefoot -> stempost (supporting bowsprit) + sternpost!
     # Built as ONE seamless bmesh timber following duyf_keel_z(t) so there is ZERO notch or detached cylinder!
     keel_pts = []
-    # Sternpost rising from aft keel heel up to stern counter
-    keel_pts.append((0.0, -8.80, 2.35))
-    keel_pts.append((0.0, -8.55, 0.20))
+    # Sternpost rising from aft keel heel up to lower counter (underneath the overhanging concave transom!)
+    keel_pts.append((0.0, -8.80 + duyf_stern_rake_dy(2.15), 2.15))
+    keel_pts.append((0.0, -8.65, 0.20))
     keel_pts.append((0.0, -8.35, -1.95))
     # Main keel & smoothly curved forefoot following duyf_keel_z(t)
     for k in range(25):
@@ -850,6 +882,8 @@ def build_duyfken_hull(mats):
                 return ww, zz
             wa, za = deck_w_z(ya)
             wb, zb = deck_w_z(yb)
+            ya_r = duyf_y_with_rake(ya, za)
+            yb_r = duyf_y_with_rake(yb, zb)
             if cutout is not None and cy0 < ym < cy1:
                 # Split into port & starboard deck strips leaving a REAL open hole in the center!
                 for (xa0, xa1, xb0, xb1) in (
@@ -859,21 +893,21 @@ def build_duyfken_hull(mats):
                     if xa1 - xa0 < 0.02 or xb1 - xb0 < 0.02:
                         continue
                     f = bm_d.faces.new((
-                        bm_d.verts.new((xa0, ya, za)),
-                        bm_d.verts.new((xa1, ya, za)),
-                        bm_d.verts.new((xb1, yb, zb)),
-                        bm_d.verts.new((xb0, yb, zb)),
+                        bm_d.verts.new((xa0, ya_r, za)),
+                        bm_d.verts.new((xa1, ya_r, za)),
+                        bm_d.verts.new((xb1, yb_r, zb)),
+                        bm_d.verts.new((xb0, yb_r, zb)),
                     ))
-                    for loop, uv in zip(f.loops, ((xa0 * 0.42, ya * 0.25), (xa1 * 0.42, ya * 0.25), (xb1 * 0.42, yb * 0.25), (xb0 * 0.42, yb * 0.25))):
+                    for loop, uv in zip(f.loops, ((xa0 * 0.42, ya_r * 0.25), (xa1 * 0.42, ya_r * 0.25), (xb1 * 0.42, yb_r * 0.25), (xb0 * 0.42, yb_r * 0.25))):
                         loop[uv_d].uv = uv
             else:
                 f = bm_d.faces.new((
-                    bm_d.verts.new((-wa, ya, za)),
-                    bm_d.verts.new((wa, ya, za)),
-                    bm_d.verts.new((wb, yb, zb)),
-                    bm_d.verts.new((-wb, yb, zb)),
+                    bm_d.verts.new((-wa, ya_r, za)),
+                    bm_d.verts.new((wa, ya_r, za)),
+                    bm_d.verts.new((wb, yb_r, zb)),
+                    bm_d.verts.new((-wb, yb_r, zb)),
                 ))
-                for loop, uv in zip(f.loops, ((-wa * 0.42, ya * 0.25), (wa * 0.42, ya * 0.25), (wb * 0.42, yb * 0.25), (-wb * 0.42, yb * 0.25))):
+                for loop, uv in zip(f.loops, ((-wa * 0.42, ya_r * 0.25), (wa * 0.42, ya_r * 0.25), (wb * 0.42, yb_r * 0.25), (-wb * 0.42, yb_r * 0.25))):
                     loop[uv_d].uv = uv
         bmesh.ops.remove_doubles(bm_d, verts=bm_d.verts, dist=0.002)
         bmesh.ops.recalc_face_normals(bm_d, faces=bm_d.faces)
@@ -1142,24 +1176,27 @@ def build_duyfken_hull(mats):
     add_box("BelfryRoof", (0, 3.36, 3.24), (0.88, 0.36, 0.11), mats["dutch_red"])
     make_smooth_spar("ShipsBell", (0, 3.36, 2.94), (0, 3.36, 3.16), 0.10, 0.042, mats["brass"], segments=12)
 
-    # Exact Photo 1 pointed Dutch stern transom (spiegel) with upright planar plaques!
-    add_box("TransomCrown", (0, -8.83, 4.94), (1.36, 0.14, 0.18), mats["dutch_ochre"])
-    add_box("TransomArchBacking", (0, -8.83, 5.14), (0.90, 0.10, 0.36), mats["dutch_ochre"])
-    add_stern_plaque("TransomDovePlaque", -8.89, 5.14, 0.84, 0.32, mats["dove_arch"])
-    add_box("TransomPeakRim", (0, -8.83, 5.36), (0.66, 0.14, 0.10), mats["dutch_ochre"])
+    # Exact Photo 1 pointed & narrow Dutch concave-raked stern transom (spiegel) projecting ~2.7m aft of waterline!
+    add_box("TransomCrown", (0, -8.83 + duyf_stern_rake_dy(4.94), 4.94), (0.98, 0.14, 0.17), mats["dutch_ochre"], rot=(duyf_stern_rake_tilt_x(4.94), 0.0, 0.0))
+    add_box("TransomArchBacking", (0, -8.83 + duyf_stern_rake_dy(5.16), 5.16), (0.68, 0.10, 0.40), mats["dutch_ochre"], rot=(duyf_stern_rake_tilt_x(5.16), 0.0, 0.0))
+    add_stern_plaque("TransomDovePlaque", -8.89, 5.16, 0.62, 0.34, mats["dove_arch"])
+    add_box("TransomPeakRim", (0, -8.83 + duyf_stern_rake_dy(5.40), 5.40), (0.44, 0.14, 0.10), mats["dutch_ochre"], rot=(duyf_stern_rake_tilt_x(5.40), 0.0, 0.0))
 
-    # ONLY TWO recessed vertical stern cabin windows (Photo 1!)
-    for wx in (-0.23, 0.23):
-        add_box(f"SternPortFrame_{wx:.2f}", (wx, -8.84, 4.46), (0.32, 0.06, 0.54), mats["oak_dark"])
-        add_box(f"SternPortGlass_{wx:.2f}", (wx, -8.86, 4.46), (0.24, 0.04, 0.44), mats["cabin_glass"])
+    # ONLY TWO recessed vertical stern cabin windows tilted flush with the narrow concave raked transom!
+    win_rake = duyf_stern_rake_tilt_x(4.46)
+    win_dy = duyf_stern_rake_dy(4.46)
+    for wx in (-0.20, 0.20):
+        add_box(f"SternPortFrame_{wx:.2f}", (wx, -8.84 + win_dy, 4.46), (0.28, 0.06, 0.52), mats["oak_dark"], rot=(win_rake, 0.0, 0.0))
+        add_box(f"SternPortGlass_{wx:.2f}", (wx, -8.86 + win_dy, 4.46), (0.21, 0.04, 0.42), mats["cabin_glass"], rot=(win_rake, 0.0, 0.0))
 
-    # Upright painted heraldic shield escutcheon directly below the two windows (Photo 1 & 4!)
-    add_box("TransomEscutcheonBack", (0, -8.84, 3.68), (0.64, 0.05, 0.72), mats["dutch_ochre"])
-    add_stern_plaque("TransomEscutcheonPlate", -8.88, 3.68, 0.60, 0.68, mats["escutcheon"])
+    # Upright painted heraldic shield escutcheon directly below the two windows, flush with the concave transom!
+    add_box("TransomEscutcheonBack", (0, -8.84 + duyf_stern_rake_dy(3.68), 3.68), (0.58, 0.05, 0.68), mats["dutch_ochre"], rot=(duyf_stern_rake_tilt_x(3.68), 0.0, 0.0))
+    add_stern_plaque("TransomEscutcheonPlate", -8.88, 3.68, 0.54, 0.64, mats["escutcheon"])
 
-    # Iconic 1606 Duyfken Red Hexagonal Horn-Pane Stern Lantern with Patinated Copper Dome (Photo 2!)
-    lx, ly, lz = 0.0, -9.02, 5.74
-    make_smooth_spar("SternLanternPost", (0, -8.80, 5.36), (lx, ly, lz - 0.04), 0.042, 0.036, mats["iron"], segments=10)
+    # Iconic 1606 Duyfken Red Hexagonal Horn-Pane Stern Lantern mounted on top of the overhanging pointed taffrail crown!
+    peak_dy = duyf_stern_rake_dy(5.40)
+    lx, ly, lz = 0.0, -9.02 + peak_dy, 5.78
+    make_smooth_spar("SternLanternPost", (0, -8.80 + peak_dy, 5.40), (lx, ly, lz - 0.04), 0.042, 0.036, mats["iron"], segments=10)
     # Rounded vermilion-red cup base + lower hexagonal red cornice flange
     make_smooth_spar("SternLanternCup", (lx, ly, lz - 0.06), (lx, ly, lz + 0.06), 0.11, 0.18, mats["beak_red"], segments=12)
     make_smooth_spar("SternLanternBaseFlange", (lx, ly, lz + 0.05), (lx, ly, lz + 0.11), 0.23, 0.25, mats["beak_red"], segments=6)
@@ -1196,8 +1233,9 @@ def build_duyfken_hull(mats):
             0.015, 0.010, mats["bronze_verdigris"], segments=5,
         )
 
-    # Stern Ensign Staff mounted cleanly ON TOP of the pointed taffrail (flies the yellow Dutch Lion flag!)
-    make_smooth_spar("SternEnsignStaff", (0.22, -8.76, 5.15), (0.32, -10.65, 7.65), 0.044, 0.025, mats["spruce"], segments=10)
+    # Stern Ensign Staff mounted cleanly ON TOP of the overhanging pointed taffrail (flies the yellow Dutch Lion flag!)
+    staff_dy = duyf_stern_rake_dy(5.15)
+    make_smooth_spar("SternEnsignStaff", (0.22, -8.76 + staff_dy, 5.15), (0.32, -10.65 + staff_dy, 7.65), 0.044, 0.025, mats["spruce"], segments=10)
 
     # 8 REAL SEE-THROUGH GUNPORTS (4 per side) cut directly through DuyfkenHull + DuyfkenInnerBulwark + UpperWale!
     # Plus compact, authentic 1606 blackened cast-iron 3-pounder cannons on red stepped carriages with 4 wooden wheels!
