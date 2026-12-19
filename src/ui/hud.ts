@@ -1,4 +1,5 @@
 import { CameraMode } from '../camera/cameraController';
+import { TutorialModal } from './tutorialModal';
 import { SailingState, SavedSession } from '../physics/sailingPhysics';
 import { BoatId, getBoatSpec } from '../boat/boatCatalog';
 import { ChartRemoteBoat } from '../boat/remoteFleet';
@@ -118,6 +119,9 @@ export class NauticalHud {
   private readonly root: HTMLElement;
   private readonly welcomeEl: HTMLElement;
   private readonly pauseBadgeEl: HTMLElement;
+  private readonly tutorialModal: TutorialModal;
+  private readonly btnTutorialHud: HTMLButtonElement;
+  private readonly btnWcTutorial: HTMLButtonElement;
   private readonly btnStartEl: HTMLButtonElement;
   private readonly btnApplySpotEl: HTMLButtonElement;
   private readonly btnPauseEl: HTMLButtonElement;
@@ -467,6 +471,7 @@ export class NauticalHud {
                 <button class="icon-btn btn-mute" title="Audio">🔊</button>
                 <button type="button" class="icon-btn btn-fullscreen" title="Plein écran">⛶</button>
                 <button type="button" class="icon-btn btn-hud-hide" title="Masquer le HUD (I)">👁</button>
+                <button type="button" class="icon-btn btn-tutorial-hud" title="Tutorial">?</button>
                 <button class="icon-btn btn-help"></button>
                 <button class="icon-btn btn-collapse">▾</button>
               </div>
@@ -792,6 +797,7 @@ export class NauticalHud {
                   <button type="button" data-lang="fr">FR</button>
                   <button type="button" data-lang="es">ES</button>
                 </div>
+                <button type="button" class="wc-top-btn wc-top-btn-accent btn-wc-tutorial"></button>
                 <button type="button" class="wc-top-btn wc-top-btn-accent btn-wc-controls" aria-expanded="false"></button>
                 <button type="button" class="wc-top-btn btn-wc-settings" aria-expanded="false"></button>
                 <button type="button" class="wc-top-btn btn-welcome-multi"></button>
@@ -1011,6 +1017,11 @@ export class NauticalHud {
     this.welcomeEl = this.root.querySelector('.welcome-overlay')!;
     this.pauseBadgeEl = this.root.querySelector('.pause-banner')!;
     this.btnStartEl = this.welcomeEl.querySelector('.btn-start')!;
+    this.tutorialModal = new TutorialModal(this.root);
+    this.btnTutorialHud = this.root.querySelector('.btn-tutorial-hud')!;
+    this.btnWcTutorial = this.welcomeEl.querySelector('.btn-wc-tutorial')!;
+    this.btnTutorialHud.addEventListener('click', () => this.tutorialModal.open(true));
+    this.btnWcTutorial.addEventListener('click', () => this.tutorialModal.open(true));
     this.btnApplySpotEl = this.welcomeEl.querySelector('.btn-apply-spot')!;
     this.btnPauseEl = this.root.querySelector('.btn-pause')!;
     this.toastEl = this.root.querySelector('.toast-banner')!;
@@ -1543,6 +1554,12 @@ export class NauticalHud {
 
     const btnWcControls = this.welcomeEl.querySelector<HTMLButtonElement>('.btn-wc-controls');
     if (btnWcControls) btnWcControls.textContent = tr('⌨ Commandes', '⌨ Controls');
+    const langNow = getLang();
+    this.btnWcTutorial.textContent =
+      langNow === 'fr' ? '▶ Tutoriel' : langNow === 'es' ? '▶ Tutorial' : '▶ Tutorial';
+    this.btnTutorialHud.title =
+      langNow === 'fr' ? 'Tutoriel illustré' : langNow === 'es' ? 'Tutorial ilustrado' : 'Illustrated Tutorial';
+    this.tutorialModal.refreshLang();
     const btnWcSettings = this.welcomeEl.querySelector<HTMLButtonElement>('.btn-wc-settings');
     if (btnWcSettings) btnWcSettings.textContent = tr('⚙ Réglages', '⚙ Settings');
     const btnWcHint = this.welcomeEl.querySelector<HTMLButtonElement>('.btn-wc-controls-hint');
