@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RIG } from '../boat/rigConstants';
 import { BoatId } from '../boat/boatCatalog';
 import { SailingState } from '../physics/sailingPhysics';
-import { getTerrainHeight } from '../world/terrainData';
+import { getShelterFactor, getTerrainHeight } from '../world/terrainData';
+import { sampleOcean } from '../world/ocean';
 
 export type CameraMode = 'HELM' | 'OVERLOOK';
 
@@ -131,7 +132,8 @@ export class CameraController {
     camera: THREE.PerspectiveCamera,
     boatRoot: THREE.Object3D,
     s: SailingState,
-    dt: number
+    dt: number,
+    simTime = 0
   ) {
     const targetBlend = this.mode === 'OVERLOOK' ? 1 : 0;
     this.blend += (targetBlend - this.blend) * Math.min(1, dt * 5.2);
@@ -177,9 +179,21 @@ export class CameraController {
       .add(this.dronePanOffset)
       .add(droneOffset);
 
-    // Keep drone safely above waves (as low as 1.35 m for dramatic upward "contre-plongée" shots!) & terrain
+    // Keep drone safely above the ACTUAL local wave crest under the camera (so big swells never submerge the drone!) & terrain
     const groundHere = getTerrainHeight(droneWorldPos.x, droneWorldPos.z);
-    droneWorldPos.y = Math.max(droneWorldPos.y, Math.max(s.yHeave + 1.35, groundHere + 2.5));
+    const camShelter = getShelterFactor(droneWorldPos.x, droneWorldPos.z);
+    const windRad = (s.baseWindDirDeg * Math.PI) / 180;
+    const camWaveH = sampleOcean(
+      droneWorldPos.x,
+      droneWorldPos.z,
+      simTime,
+      s.baseWindSpeedKts,
+      windRad,
+      camShelter,
+      1.0,
+      Math.max(0.5, -groundHere)
+    ).height;
+    droneWorldPos.y = Math.max(droneWorldPos.y, Math.max(camWaveH + 0.90, s.yHeave + 1.15, groundHere + 2.5));
     const droneWorldLook = new THREE.Vector3(s.x, s.yHeave + 3.2, s.z).add(this.dronePanOffset);
 
     // 3. Rigidly lock camera to boat in HELM steady state (zero exponential follow jitter!)
@@ -195,6 +209,21 @@ export class CameraController {
       const followRate = 9;
       this.currentPos.lerp(targetPos, Math.min(1, dt * followRate));
       this.currentLook.lerp(targetLook, Math.min(1, dt * followRate));
+      // Hard safety floor after lerp so a fast-moving swell crest never slices through the drone camera!
+      if (t > 0.5) {
+        const curGround = getTerrainHeight(this.currentPos.x, this.currentPos.z);
+        const curWaveH = sampleOcean(
+          this.currentPos.x,
+          this.currentPos.z,
+          simTime,
+          s.baseWindSpeedKts,
+          windRad,
+          getShelterFactor(this.currentPos.x, this.currentPos.z),
+          1.0,
+          Math.max(0.5, -curGround)
+        ).height;
+        this.currentPos.y = Math.max(this.currentPos.y, curWaveH + 0.72, curGround + 2.0);
+      }
     }
 
     const targetFov = THREE.MathUtils.lerp(this.helmFov, 48, t);

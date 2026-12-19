@@ -1827,7 +1827,7 @@ async function bootstrap() {
       activeDt
     );
 
-    camCtrl.update(camera, boat.root, s, rawDt);
+    camCtrl.update(camera, boat.root, s, rawDt, simTime);
 
     // Keep ocean swell & shoreline surf locked to steady regional wind so local gusts never rotate/reverse waves
     const seaWindSpeedKts = s.baseWindSpeedKts;

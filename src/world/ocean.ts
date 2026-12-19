@@ -1570,11 +1570,21 @@ export class OceanMesh {
           vec3 horizBlend = uFogColor + uSunColor * sunAzScatter;
           color = mix(color, horizBlend, clamp(max(fogFactor, horizMist), 0.0, 1.0));
 
+          // If ever viewed from beneath a wave crest, render murky translucent underwater surface instead of an invisible backface hole!
+          if (!gl_FrontFacing) {
+            vec3 underDeep = mix(vec3(0.015, 0.085, 0.125), vec3(0.020, 0.165, 0.210), uTropical) * (0.28 + 0.72 * uDaylight);
+            float underBright = clamp(dot(-N, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
+            vec3 underCol = underDeep * (0.75 + 0.55 * underBright) + uSunColor * pow(max(dot(V, -uSunDir), 0.0), 6.0) * 0.22 * sunVis;
+            float underFog = 1.0 - exp(-camDist * 0.055);
+            color = mix(underCol, underDeep * 0.72, underFog);
+          }
+
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
+      side: THREE.DoubleSide,
     });
 
     this.mesh = new THREE.Mesh(geom, this.material);
