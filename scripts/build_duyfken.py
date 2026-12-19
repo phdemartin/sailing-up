@@ -363,7 +363,8 @@ def duyf_half_beam(y: float) -> float:
     t = max(0.0, min(1.0, (y - Y_STERN) / (Y_BOW - Y_STERN)))
     if t < 0.56:
         u = t / 0.56
-        return 1.46 + (MAX_HB - 1.46) * (math.sin(u * math.pi * 0.5) ** 0.85)
+        # Full, genuinely CONVEX Dutch aft-quarter planform tapering smoothly to the pointed stern!
+        return 1.18 + (MAX_HB - 1.18) * (math.sin(u * math.pi * 0.5) ** 0.52)
     u = (t - 0.56) / 0.44
     return MAX_HB * max(0.0, (1.0 - u ** 1.85) ** 0.58)
 
@@ -401,19 +402,18 @@ def duyf_hull_w(y: float, u: float) -> float:
     if u < 0.52:
         v = (u - 0.08) / 0.44
         return hb * (0.30 + 0.70 * (math.sin(v * math.pi * 0.5) ** 0.75))
-    # Smooth, continuous Dutch tumblehome — extra graceful pinch at the high pointed Dutch stern (spiegel)!
+    # Smooth, continuous Dutch tumblehome (100% fair convex side profile — zero localized pinch kink!)
     v = (u - 0.52) / 0.48
-    tumble = 0.44 * (1.0 - 0.58 * smoothstep(0.18, 0.85, t))
-    stern_pinch = 0.24 * (1.0 - smoothstep(0.0, 0.28, t)) * (max(0.0, v) ** 1.35)
-    return max(0.32, hb * (1.0 - (tumble + stern_pinch) * (v ** 1.18)))
+    tumble = 0.48 * (1.0 - 0.56 * smoothstep(0.08, 0.85, t))
+    return max(0.36, hb * (1.0 - tumble * (v ** 1.15)))
 
 
 def duyf_stern_rake_dy(z: float) -> float:
-    """Authentic 1606 Dutch concave counter stern rake: dramatic ~2.7m sweep from waterline (z=0) to pointed taffrail (z=5.36m)."""
+    """Authentic 1606 Dutch concave counter stern rake: dramatic ~2.6m sweep from waterline (z=0) to pointed taffrail (z=5.36m)."""
     if z <= 0.0:
         return 0.0
     f = z / 5.0
-    return -(0.65 * f + 1.85 * (f ** 1.72))
+    return -(0.62 * f + 1.78 * (f ** 1.72))
 
 
 def duyf_stern_rake_tilt_x(z: float) -> float:
@@ -424,10 +424,10 @@ def duyf_stern_rake_tilt_x(z: float) -> float:
 
 
 def duyf_y_with_rake(y: float, z: float) -> float:
-    """Smoothly blends the concave counter-stern aft rake from y=-4.50 (0%) to Y_STERN (100%)."""
-    if y >= -4.50 or z <= 0.0:
+    """Linearly blends the counter-stern aft rake from y=-1.65 to Y_STERN (linear blend preserves 100% convex planform!)."""
+    if y >= -1.65 or z <= 0.0:
         return y
-    w = max(0.0, min(1.0, (-4.50 - y) / (-4.50 - Y_STERN))) ** 1.5
+    w = max(0.0, min(1.0, (-1.65 - y) / (-1.65 - Y_STERN)))
     return y + w * duyf_stern_rake_dy(z)
 
 
@@ -1168,7 +1168,7 @@ def build_duyfken_hull(mats):
 
     # Historic 5-Arched Whipstaff Hood ("kolderstok-kap") directly FORWARD of MizzenMast (y=-5.75), facing forward (+Y)!
     # 100% OPEN arches with a real deck cutout below — helmsman camera sits inside looking straight forward through the central arch!
-    build_five_arch_hood("WhipstaffHood", y_face=-4.42, y_back=-5.42, z_face_base=3.18, z_back_base=3.39, hw=1.02, hh=0.50, add_whipstaff=True)
+    build_five_arch_hood("WhipstaffHood", y_face=-4.42, y_back=-5.42, z_face_base=3.18, z_back_base=3.39, hw=0.92, hh=0.50, add_whipstaff=True)
 
     # Ship's Bell Belfry mounted cleanly on the Forecastle aft cap beam (y=+3.36, leaving the Quarterdeck & Whipstaff Hood 100% authentic!)
     add_box("BelfryPostL", (-0.36, 3.36, 2.86), (0.08, 0.08, 0.68), mats["oak_dark"])
