@@ -1135,7 +1135,18 @@ export class SailingPhysics {
     const railBuried = heelOver30;
     const knockdownDrag = railBuried * (2400 * vFwd + 2600 * vFwd * Math.abs(vFwd)) * forceScale;
 
-    const waveDrag = 10 * Math.pow(Math.max(0, vFwd) / boatPolars.hullSpeedMult, 4) * forceScale;
+    // True LWL displacement hull speed V_hull = 4.57 m/s (8.89 kts for Tally Ho) * hullSpeedMult.
+    // On flat water, bow-wave making drag builds a steep displacement barrier past ~94% of V_hull.
+    // When surfing downhill on a steep wave face (waveSlopeFwd < -0.025), forward wave orbital flow & downhill gravity
+    // ease the wave-making wall so the vessel can genuinely break free and surf well past hull speed!
+    const vHullMs = 4.57 * boatPolars.hullSpeedMult;
+    const downhillSurf = smoothstep(0.025, 0.16, -waveSlopeFwd);
+    const surfRelief = 1.0 - downhillSurf * 0.78;
+    const excessRatio = Math.max(0, vFwd / vHullMs - 0.94);
+    const displacementWall = 580000 * Math.pow(excessRatio, 2.4) * surfRelief * forceScale;
+    const waveDrag =
+      10 * Math.pow(Math.max(0, vFwd) / boatPolars.hullSpeedMult, 4) * (1.0 - downhillSurf * 0.35) * forceScale +
+      displacementWall;
     const hullDrag = ((300 * vFwd * Math.abs(vFwd) + 320 * vFwd) / Math.max(1.0, boatPolars.hullSpeedMult * 0.92)) * forceScale + waveDrag + knockdownDrag;
     // Deep long-keel lateral grip is crisp when upright (~3°–5° leeway), then loses bite past ~30° heel -> leeward drift!
     const keelGrip = 1.0 - smoothstep(28.0, 65.0, absHeelDeg) * 0.72;

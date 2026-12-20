@@ -366,6 +366,8 @@ export class SkyAtmosphere {
         uCloudTex: { value: getVolumetricCloudAtlas() },
         uSunDir: { value: new THREE.Vector3(0.4, 0.35, -0.85).normalize() },
         uMoonDir: { value: new THREE.Vector3(-0.48, 0.54, 0.69).normalize() },
+        uMoonPhase: { value: 0.5 },
+        uMoonIllum: { value: 1.0 },
         uSunColor: { value: new THREE.Color(0xfff0d4) },
         uSkyHorizon: { value: new THREE.Color(0x9ab0c2) },
         uSkyZenith: { value: new THREE.Color(0x3b6085) },
@@ -397,6 +399,8 @@ export class SkyAtmosphere {
         uniform sampler2D uCloudTex;
         uniform vec3 uSunDir;
         uniform vec3 uMoonDir;
+        uniform float uMoonPhase;
+        uniform float uMoonIllum;
         uniform vec3 uSunColor;
         uniform vec3 uSkyHorizon;
         uniform vec3 uSkyZenith;
@@ -543,14 +547,36 @@ export class SkyAtmosphere {
           col += uSunColor * pow(sunDot, 22.0) * 0.24 * sunVis * sunClear;
           col += uSunColor * pow(sunDot, 380.0) * 1.65 * smoothstep(-0.02, 0.08, uSunDir.y) * sunClear;
 
-          // Crisp full Moon & silver halo at night
+          // Real astronomical Moon phase disc (terminator, lunar maria, earthshine & silver halo)
           float moonDot = max(dot(dir, uMoonDir), 0.0);
-          col += vec3(0.45, 0.58, 0.78) * pow(moonDot, 16.0) * uNightFactor * 0.24;
-          col += vec3(0.94, 0.96, 1.00) * pow(moonDot, 760.0) * uNightFactor * 1.45;
+          float moonAng = acos(clamp(dot(dir, uMoonDir), -1.0, 1.0));
+          float moonRadius = 0.027;
+          float moonDiscMask = smoothstep(moonRadius * 1.08, moonRadius * 0.90, moonAng);
+          float moonClear = 1.0 - smoothstep(0.32, 0.95, uCloudCover) * 0.85;
+          // Atmospheric halo scales with real lunar illumination (0 at New Moon -> 1 at Full Moon)
+          col += vec3(0.42, 0.56, 0.78) * pow(moonDot, 16.0) * uNightFactor * (0.04 + 0.22 * uMoonIllum) * moonClear;
+          col += vec3(0.75, 0.84, 0.96) * pow(moonDot, 140.0) * uNightFactor * (0.04 + 0.28 * uMoonIllum) * moonClear;
+          if (moonDiscMask > 0.001 && uNightFactor > 0.01) {
+            vec3 mRight = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir));
+            vec3 mUp = cross(uMoonDir, mRight);
+            vec3 dRel = dir - uMoonDir * dot(dir, uMoonDir);
+            vec2 mUv = vec2(dot(dRel, mRight), dot(dRel, mUp)) / moonRadius;
+            float r2 = dot(mUv, mUv);
+            float mz = sqrt(max(0.0, 1.0 - r2));
+            vec3 mNorm = normalize(vec3(mUv.x, mUv.y, mz));
+            float phaseAng = uMoonPhase * 6.2831853;
+            vec3 mSun = normalize(vec3(sin(phaseAng), 0.08, -cos(phaseAng)));
+            float lit = smoothstep(-0.05, 0.16, dot(mNorm, mSun));
+            float maria = 0.80 + 0.20 * fbm3(mUv * 3.1 + vec2(1.7, 2.3));
+            vec3 litCol = vec3(0.95, 0.96, 1.00) * maria * 1.38;
+            vec3 earthshineCol = vec3(0.10, 0.14, 0.22) * maria * (0.55 + 0.45 * (1.0 - uMoonIllum));
+            vec3 moonSurf = mix(earthshineCol, litCol, lit);
+            col = mix(col, moonSurf, moonDiscMask * uNightFactor * (0.25 + 0.75 * moonClear));
+          }
 
           if (dir.y > 0.012) {
-            // Starfield at night
-            if (uNightFactor > 0.02) {
+            // Starfield at night (occluded behind the lunar disc, even on the dark side)
+            if (uNightFactor > 0.02 && moonDiscMask < 0.25) {
               vec3 starCell = floor(dir * 290.0);
               float sRnd = hash3(starCell);
               if (sRnd > 0.992) {
@@ -558,7 +584,7 @@ export class SkyAtmosphere {
                 float angular = length(dir - cellCenter) * 290.0;
                 float starCore = exp(-angular * angular * 9.0);
                 float twinkle = 0.72 + 0.28 * sin(uTime * 2.4 + sRnd * 90.0);
-                col += vec3(0.86, 0.92, 1.0) * starCore * twinkle * uNightFactor * smoothstep(0.02, 0.28, dir.y) * 1.15;
+                col += vec3(0.86, 0.92, 1.0) * starCore * twinkle * uNightFactor * (1.0 - moonDiscMask) * smoothstep(0.02, 0.28, dir.y) * 1.15;
               }
             }
 
@@ -871,6 +897,13 @@ export class SkyAtmosphere {
       -Math.cos(moonEl) * Math.cos(moonAz)
     ).normalize();
 
+    // Real-world astronomical lunar phase (synodic month 29.530588853d from New Moon 2000-01-06T18:14Z)
+    const SYNODIC_MONTH = 29.530588853;
+    const NEW_MOON_EPOCH_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
+    const daysSinceRef = (Date.now() - NEW_MOON_EPOCH_MS) / 86400000;
+    const moonPhase = (((daysSinceRef % SYNODIC_MONTH) + SYNODIC_MONTH) % SYNODIC_MONTH) / SYNODIC_MONTH;
+    const moonIllum = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * moonPhase));
+
     const smoothstep = (edge0: number, edge1: number, x: number) => {
       const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
       return t * t * (3 - 2 * t);
@@ -924,7 +957,7 @@ export class SkyAtmosphere {
       this.sunLight.intensity = sunStrength;
       this._lightDir.copy(this.sunDir);
     } else {
-      const moonStrength = 0.62 * (1.0 - cc * 0.62) * (1.0 - 0.55 * storm);
+      const moonStrength = 0.62 * (0.24 + 0.76 * moonIllum) * (1.0 - cc * 0.62) * (1.0 - 0.55 * storm);
       this.sunColor.copy(moonCol);
       this.sunLight.color.copy(moonCol);
       this.sunLight.intensity = moonStrength;
@@ -948,6 +981,8 @@ export class SkyAtmosphere {
     const u = this.material.uniforms;
     u.uSunDir.value.copy(this.sunDir);
     u.uMoonDir.value.copy(this.moonDir);
+    u.uMoonPhase.value = moonPhase;
+    u.uMoonIllum.value = moonIllum;
     u.uSunColor.value.copy(this.sunColor);
     u.uSkyHorizon.value.copy(this.skyHorizon);
     u.uSkyZenith.value.copy(this.skyZenith);

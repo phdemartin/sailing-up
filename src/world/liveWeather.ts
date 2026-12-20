@@ -214,7 +214,8 @@ export async function fetchLiveWeather(mapId: MapId): Promise<LiveWeatherData> {
     `&current=temperature_2m,precipitation,weather_code,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
     `&wind_speed_unit=kn&timezone=auto`;
 
-  const res = await fetch(url, { cache: 'no-store' });
+  // Simple CORS GET (no { cache: 'no-store' } which triggers a preflight rejected by Open-Meteo's allow-headers!)
+  const res = await fetch(url);
   if (!res.ok) {
     throw new Error(`Open-Meteo HTTP ${res.status}`);
   }
