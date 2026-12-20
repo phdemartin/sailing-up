@@ -16,7 +16,7 @@ import { OceanMesh } from './world/ocean';
 import { PlanarWaterReflection } from './world/planarReflection';
 import { UnderwaterRefractionPass } from './world/waterRefraction';
 import { SkyAtmosphere, WEATHER_PRESETS, WeatherPresetId } from './world/sky';
-import { fetchLiveWeather } from './world/liveWeather';
+import { fetchLiveWeather, MAP_GEO_COORDS } from './world/liveWeather';
 import { ArchipelagoWorld } from './world/archipelago';
 import { TallyHoBoat } from './boat/tallyHo';
 import { BoatId, getBoatSpec, loadSavedBoatId, saveBoatId } from './boat/boatCatalog';
@@ -403,6 +403,8 @@ async function bootstrap() {
 
   const bathymetryTex = createBathymetryTexture(activeMapId);
   const sky = new SkyAtmosphere(scene);
+  const initGeo = MAP_GEO_COORDS[activeMapId];
+  sky.setGeoLocation(initGeo.lat, initGeo.lon);
   sky.setFogScale(
     activeMapId === 'stbarth'
       ? 0.42
@@ -740,6 +742,8 @@ async function bootstrap() {
         await loadTerrainDEM(nextMapId);
         const nextBath = createBathymetryTexture(nextMapId);
         ocean.setMapSurface(nextBath, cfg.worldHalfSize, cfg.isFreshwater, Boolean(cfg.isTropical));
+        const nextGeo = MAP_GEO_COORDS[nextMapId];
+        sky.setGeoLocation(nextGeo.lat, nextGeo.lon);
         sky.setFogScale(
           nextMapId === 'stbarth'
             ? 0.42

@@ -2,6 +2,32 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { loadingTracker, onThreeProgress } from '../loadingProgress';
 import { getVolumetricCloudAtlas } from './cloudNoise';
+import { BRIGHT_STARS_COUNT, BRIGHT_STARS_DATA } from './starCatalog';
+
+/** Approximate Planckian star color from effective temperature (Kelvin, 2600..30000 K). */
+function starColorFromKelvin(tempK: number): [number, number, number] {
+  const t = Math.max(2600, Math.min(30000, tempK));
+  let r: number;
+  let g: number;
+  let b: number;
+  if (t <= 6600) {
+    r = 1.0;
+    g = Math.max(0.45, Math.min(1.0, 0.39008 * Math.log(t / 100) - 0.63184));
+    b = t <= 3000 ? 0.32 : Math.max(0.32, Math.min(1.0, 0.5432 * Math.log(t / 100 - 10) - 1.19625));
+  } else {
+    r = Math.max(0.66, Math.min(1.0, 1.29293 * Math.pow(t / 100 - 60, -0.1332)));
+    g = Math.max(0.76, Math.min(1.0, 1.12989 * Math.pow(t / 100 - 60, -0.0755)));
+    b = 1.0;
+  }
+  // Keep subtle natural saturation (naked eye sees delicate pastel tints, not neon)
+  const sat = 0.72;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return [
+    lum + (r - lum) * sat,
+    lum + (g - lum) * sat,
+    lum + (b - lum) * sat,
+  ];
+}
 
 export type WeatherPresetId = 'brume' | 'nordic' | 'soleil' | 'coup_de_vent';
 
@@ -292,6 +318,11 @@ export class SkyAtmosphere {
   public timeOfDayHours = 14.0;
   private liveSunElevDeg: number | null = null;
   private liveSunAzDeg: number | null = null;
+  private geoLatDeg = 51.389;
+  private geoLonDeg = -9.603;
+  private readonly starDome: THREE.Points;
+  private readonly starMaterial: THREE.ShaderMaterial;
+  private readonly celestialMatrix = new THREE.Matrix3();
   public cloudCoverValue = 0.46;
   public skyCloudPresetId: SkyCloudPresetId = 'cumulus';
   private lowCloudCoverage = 0.50;
@@ -575,16 +606,16 @@ export class SkyAtmosphere {
           }
 
           if (dir.y > 0.012) {
-            // Starfield at night (occluded behind the lunar disc, even on the dark side)
+            // Very faint deep-sky background dust (main recognizable constellations come from real BSC5 starDome)
             if (uNightFactor > 0.02 && moonDiscMask < 0.25) {
               vec3 starCell = floor(dir * 290.0);
               float sRnd = hash3(starCell);
-              if (sRnd > 0.992) {
+              if (sRnd > 0.994) {
                 vec3 cellCenter = normalize(starCell + 0.5);
                 float angular = length(dir - cellCenter) * 290.0;
-                float starCore = exp(-angular * angular * 9.0);
-                float twinkle = 0.72 + 0.28 * sin(uTime * 2.4 + sRnd * 90.0);
-                col += vec3(0.86, 0.92, 1.0) * starCore * twinkle * uNightFactor * (1.0 - moonDiscMask) * smoothstep(0.02, 0.28, dir.y) * 1.15;
+                float starCore = exp(-angular * angular * 11.0);
+                float twinkle = 0.78 + 0.22 * sin(uTime * 2.1 + sRnd * 90.0);
+                col += vec3(0.78, 0.85, 0.96) * starCore * twinkle * uNightFactor * (1.0 - moonDiscMask) * smoothstep(0.04, 0.30, dir.y) * 0.20;
               }
             }
 
@@ -732,7 +763,115 @@ export class SkyAtmosphere {
     const geom = new THREE.SphereGeometry(42000, 48, 32);
     this.dome = new THREE.Mesh(geom, this.material);
     this.dome.frustumCulled = false;
+    this.dome.renderOrder = -2;
     scene.add(this.dome);
+
+    // Real astronomical starfield (Yale Bright Star Catalog BSC5, 1,630 J2000 stars down to V <= 5.0)
+    const starPositions = new Float32Array(BRIGHT_STARS_COUNT * 3);
+    const starColors = new Float32Array(BRIGHT_STARS_COUNT * 3);
+    const starSizes = new Float32Array(BRIGHT_STARS_COUNT);
+    const starBrightness = new Float32Array(BRIGHT_STARS_COUNT);
+    const starSeeds = new Float32Array(BRIGHT_STARS_COUNT);
+    const DEG2RAD = Math.PI / 180;
+    for (let i = 0; i < BRIGHT_STARS_COUNT; i++) {
+      const raRad = (BRIGHT_STARS_DATA[i * 4] / 50.0) * DEG2RAD;
+      const decRad = (BRIGHT_STARS_DATA[i * 4 + 1] / 100.0) * DEG2RAD;
+      const vMag = BRIGHT_STARS_DATA[i * 4 + 2] / 100.0;
+      const tempK = BRIGHT_STARS_DATA[i * 4 + 3] * 100.0;
+
+      // J2000 equatorial unit vector: x -> Vernal Equinox (RA 0h), y -> RA 6h, z -> North Celestial Pole (Dec +90°)
+      const cosDec = Math.cos(decRad);
+      starPositions[i * 3] = cosDec * Math.cos(raRad);
+      starPositions[i * 3 + 1] = cosDec * Math.sin(raRad);
+      starPositions[i * 3 + 2] = Math.sin(decRad);
+
+      const [cr, cg, cb] = starColorFromKelvin(tempK);
+      starColors[i * 3] = cr;
+      starColors[i * 3 + 1] = cg;
+      starColors[i * 3 + 2] = cb;
+
+      // Visual magnitude -> realistic apparent size & luminance (Sirius V=-1.46 brightest, Polaris/Ursa Major/Crux crisp)
+      const magNorm = Math.max(0, Math.min(1, (5.1 - vMag) / 6.56));
+      starSizes[i] = 1.65 + Math.pow(magNorm, 1.55) * 5.8;
+      starBrightness[i] = 0.24 + Math.pow(magNorm, 1.35) * 1.45;
+      starSeeds[i] = ((i * 1.6180339887) % 1.0) * 62.83;
+    }
+
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeo.setAttribute('aColor', new THREE.BufferAttribute(starColors, 3));
+    starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+    starGeo.setAttribute('aBright', new THREE.BufferAttribute(starBrightness, 1));
+    starGeo.setAttribute('aSeed', new THREE.BufferAttribute(starSeeds, 1));
+
+    this.starMaterial = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      fog: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uCelestialMatrix: { value: this.celestialMatrix },
+        uMoonDir: { value: new THREE.Vector3(-0.48, 0.54, 0.69).normalize() },
+        uNightFactor: { value: 0.0 },
+        uCloudCover: { value: 0.46 },
+        uStorminess: { value: 0.0 },
+        uTime: { value: 0.0 },
+        uPixelRatio: { value: Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2.0) },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 aColor;
+        attribute float aSize;
+        attribute float aBright;
+        attribute float aSeed;
+        uniform mat3 uCelestialMatrix;
+        uniform vec3 uMoonDir;
+        uniform float uNightFactor;
+        uniform float uCloudCover;
+        uniform float uStorminess;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          // Rotate J2000 equatorial unit vector into local horizontal frame (+X East, +Y Up, -Z North)
+          vec3 dir = normalize(uCelestialMatrix * position);
+          float elevMask = smoothstep(0.008, 0.095, dir.y);
+          float moonAng = acos(clamp(dot(dir, uMoonDir), -1.0, 1.0));
+          float moonOcc = smoothstep(0.025, 0.032, moonAng);
+          float cloudFade = (1.0 - smoothstep(0.26, 0.92, uCloudCover) * 0.93) * (1.0 - uStorminess * 0.88);
+          // Atmospheric scintillation (stronger near the horizon)
+          float scintAmt = mix(0.24, 0.08, smoothstep(0.05, 0.45, dir.y));
+          float twinkle = 1.0 - scintAmt * (0.5 + 0.5 * sin(uTime * 2.6 + aSeed));
+          vAlpha = aBright * uNightFactor * elevMask * moonOcc * cloudFade * twinkle;
+          vColor = aColor;
+          vec4 mvPos = modelViewMatrix * vec4(dir * 41000.0, 1.0);
+          gl_Position = projectionMatrix * mvPos;
+          gl_PointSize = (vAlpha > 0.01) ? clamp(aSize * uPixelRatio, 1.2, 14.0) : 0.0;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          if (vAlpha <= 0.01) discard;
+          vec2 p = gl_PointCoord - 0.5;
+          float r2 = dot(p, p);
+          if (r2 > 0.25) discard;
+          // Crisp star core + delicate atmospheric Airy halo
+          float core = exp(-r2 * 34.0);
+          float halo = exp(-r2 * 9.5) * 0.32;
+          float intensity = (core + halo) * vAlpha;
+          vec3 col = mix(vColor, vec3(1.0), core * 0.45) * intensity;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+
+    this.starDome = new THREE.Points(starGeo, this.starMaterial);
+    this.starDome.frustumCulled = false;
+    this.starDome.renderOrder = -1;
+    this.dome.add(this.starDome);
 
     this.applyPreset(WEATHER_PRESETS.nordic);
   }
@@ -794,6 +933,12 @@ export class SkyAtmosphere {
   public clearLiveSolarAngles() {
     this.liveSunElevDeg = null;
     this.liveSunAzDeg = null;
+  }
+
+  public setGeoLocation(latDeg: number, lonDeg: number) {
+    this.geoLatDeg = latDeg;
+    this.geoLonDeg = lonDeg;
+    this.recomputeAtmosphere();
   }
 
   public applyLiveCloudLayers(
@@ -1000,12 +1145,48 @@ export class SkyAtmosphere {
     u.uNightFactor.value = night;
     u.uTwilight.value = twilight;
 
+    // Update real astronomical celestial matrix (Equatorial J2000 -> Horizontal +X East, +Y Up, -Z North)
+    let utcMs: number;
+    if (this.liveSunElevDeg !== null) {
+      utcMs = Date.now();
+    } else {
+      const now = new Date();
+      const utcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0);
+      utcMs = utcMidnight + (this.timeOfDayHours - this.geoLonDeg / 15.0) * 3600000;
+    }
+    const jd = utcMs / 86400000 + 2440587.5;
+    const dJ2000 = jd - 2451545.0;
+    const gmstDeg = ((280.46061837 + 360.98564736629 * dJ2000) % 360 + 360) % 360;
+    const lstRad = THREE.MathUtils.degToRad(((gmstDeg + this.geoLonDeg) % 360 + 360) % 360);
+    const latRad = THREE.MathUtils.degToRad(this.geoLatDeg);
+    const cL = Math.cos(lstRad);
+    const sL = Math.sin(lstRad);
+    const cP = Math.cos(latRad);
+    const sP = Math.sin(latRad);
+    // Row 0 (X_east):  -sL*ex + cL*ey + 0*ez
+    // Row 1 (Y_up):     cP*cL*ex + cP*sL*ey + sP*ez
+    // Row 2 (Z_south):  sP*cL*ex + sP*sL*ey - cP*ez
+    this.celestialMatrix.set(
+      -sL,      cL,      0,
+       cP * cL, cP * sL, sP,
+       sP * cL, sP * sL, -cP
+    );
+
+    const su = this.starMaterial.uniforms;
+    su.uCelestialMatrix.value.copy(this.celestialMatrix);
+    su.uMoonDir.value.copy(this.moonDir);
+    su.uNightFactor.value = night;
+    su.uCloudCover.value = cc;
+    su.uStorminess.value = this.storminess;
+    this.starDome.visible = night > 0.01;
+
     this.updateSceneEnvIntensity();
   }
 
   public update(time: number, camPos: THREE.Vector3, boatPos: THREE.Vector3) {
     this.dome.position.copy(camPos);
     this.material.uniforms.uTime.value = time;
+    this.starMaterial.uniforms.uTime.value = time;
 
     // Irregular CPU-driven storm lightning flashes (synchronized with delayed stereo thunder in SoundEngine)
     let flashVal = 0;
