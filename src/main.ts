@@ -1296,6 +1296,8 @@ async function bootstrap() {
   const keys = new Set<string>();
   let isCtrlHeld = false;
   let pendingSteerNormX: number | null = null;
+  let wasChartOpen = false;
+  let chartSteerGraceUntil = 0;
   let leftMouseDown = false;
   let rightMouseDown = false;
   let lastMouseX = 0;
@@ -1479,7 +1481,7 @@ async function bootstrap() {
       } else {
         camCtrl.lookOrbit(dx, dy);
       }
-    } else if (!paused && !(e.target as HTMLElement | null)?.closest?.('.glass, button, input, .welcome-overlay, .chart-modal, .multi-modal')) {
+    } else if (!paused && performance.now() > chartSteerGraceUntil && !(e.target as HTMLElement | null)?.closest?.('.glass, button, input, .welcome-overlay, .chart-modal, .multi-modal')) {
       pendingSteerNormX = THREE.MathUtils.clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
       const nowMs = performance.now();
       if (boat.supportsIndividualSails() && nowMs - lastHoverCheckMs > 45) {
@@ -1734,16 +1736,22 @@ async function bootstrap() {
     syncViewportSize();
 
     const now = performance.now() / 1000;
+    if (wasChartOpen && !hud.chartOpen) {
+      pendingSteerNormX = null;
+      chartSteerGraceUntil = performance.now() + 650;
+    }
+    wasChartOpen = hud.chartOpen;
     const rawDt = Math.min(0.05, Math.max(0.001, now - lastTime));
     lastTime = now;
-    const activeDt = paused || hud.welcomeOpen ? 0 : rawDt;
+    const activeDt = paused || hud.welcomeOpen || (hud.chartOpen && !multiplayer.isInRoom()) ? 0 : rawDt;
     simTime += activeDt;
 
-    const keySheetDir = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
-    const keyHoistDir = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
+    const modalBlocksKeys = hud.welcomeOpen || hud.chartOpen || hud.multiOpen;
+    const keySheetDir = modalBlocksKeys ? 0 : (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+    const keyHoistDir = modalBlocksKeys ? 0 : (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
     const sheetDir = Math.max(-1, Math.min(1, keySheetDir + hud.touchSheetDir));
     const hoistDir = Math.max(-1, Math.min(1, keyHoistDir + hud.touchHoistDir));
-    const steerKeyDir = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+    const steerKeyDir = modalBlocksKeys ? 0 : (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
 
     if (keys.has('KeyZ')) {
       camCtrl.zoom((isCtrlHeld ? -1 : 1) * rawDt * 3.5);

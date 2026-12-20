@@ -174,12 +174,17 @@ export class RemoteFleetManager {
     const out: RemoteWakeBoat[] = [];
     for (const p of this.lastPeers) {
       const entry = this.boats.get(p.id);
+      const r = getBoatSpec(p.boatId).rigType;
+      const lenScale = p.boatId === 'victory' ? 3.92 : r === 'frigate_3m' ? 2.95 : r === 'dutch_jacht' ? 1.26 : 1.0;
+      const beamScale = p.boatId === 'victory' ? 4.02 : r === 'frigate_3m' ? 2.75 : r === 'dutch_jacht' ? 1.42 : 1.0;
       out.push({
         x: p.render.x,
         y: entry ? entry.heave : p.render.yHeave,
         z: p.render.z,
         heading: p.render.heading,
         speedKts: p.render.speedKts,
+        lenScale,
+        beamScale,
       });
     }
     return out;

@@ -15,6 +15,8 @@ export interface RemoteWakeBoat {
   z: number;
   heading: number;
   speedKts: number;
+  lenScale?: number;
+  beamScale?: number;
 }
 
 const MAX_REMOTE_WAKES = 6;
@@ -210,6 +212,7 @@ export class OceanMesh {
   private readonly wakeData: THREE.Vector4[];
   private readonly remoteBoatPosSpd: THREE.Vector4[];
   private readonly remoteBoatFwd: THREE.Vector2[];
+  private readonly remoteBoatScale: THREE.Vector2[];
   private lastWakeX = 0;
   private lastWakeZ = 0;
   private prevSternX = 0;
@@ -247,6 +250,7 @@ export class OceanMesh {
     this.wakeData = Array.from({ length: WAKE_POINTS }, () => new THREE.Vector4(99999, 99999, 0, 0));
     this.remoteBoatPosSpd = Array.from({ length: MAX_REMOTE_WAKES }, () => new THREE.Vector4(99999, 0, 99999, 0));
     this.remoteBoatFwd = Array.from({ length: MAX_REMOTE_WAKES }, () => new THREE.Vector2(0, -1));
+    this.remoteBoatScale = Array.from({ length: MAX_REMOTE_WAKES }, () => new THREE.Vector2(1, 1));
 
     const dummyData = new Uint8Array([142, 162, 179, 255]);
     const dummyTex = new THREE.DataTexture(dummyData, 1, 1, THREE.RGBAFormat);
@@ -301,6 +305,7 @@ export class OceanMesh {
         uRemoteBoatCount: { value: 0 },
         uRemoteBoatsPosSpd: { value: this.remoteBoatPosSpd },
         uRemoteBoatsFwd: { value: this.remoteBoatFwd },
+        uRemoteBoatsScale: { value: this.remoteBoatScale },
         uSunShadowMap: { value: dummyTex },
         uSunShadowMatrix: { value: new THREE.Matrix4() },
         uSunShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
@@ -324,6 +329,7 @@ export class OceanMesh {
         uniform float uRemoteBoatCount;
         uniform vec4 uRemoteBoatsPosSpd[${MAX_REMOTE_WAKES}];
         uniform vec2 uRemoteBoatsFwd[${MAX_REMOTE_WAKES}];
+        uniform vec2 uRemoteBoatsScale[${MAX_REMOTE_WAKES}];
         uniform mat4 uReflectMatrix;
 
         varying vec3 vWorldPos;
@@ -519,13 +525,15 @@ export class OceanMesh {
             vec4 rps = uRemoteBoatsPosSpd[rb];
             float rSpd = rps.w;
             if (rSpd < 0.35) continue;
+            vec2 rScale = uRemoteBoatsScale[rb];
             vec2 rRel = p - rps.xz;
-            if (dot(rRel, rRel) > 6400.0) continue;
+            float maxR = 80.0 * rScale.x;
+            if (dot(rRel, rRel) > maxR * maxR) continue;
 
             vec2 rFwdV = uRemoteBoatsFwd[rb];
             vec2 rRight = vec2(-rFwdV.y, rFwdV.x);
-            float rFwd = dot(rRel, rFwdV);
-            float rSide = abs(dot(rRel, rRight));
+            float rFwd = dot(rRel, rFwdV) / rScale.x;
+            float rSide = abs(dot(rRel, rRight)) / rScale.y;
 
             float rFroude = clamp(pow(max(0.0, rSpd - 0.35) / 5.8, 1.42), 0.0, 1.85);
             float rFoamSpd = smoothstep(1.8, 5.8, rSpd);
@@ -695,12 +703,14 @@ export class OceanMesh {
           for (int rb = 0; rb < ${MAX_REMOTE_WAKES}; rb++) {
             if (float(rb) >= uRemoteBoatCount) break;
             vec4 rps = uRemoteBoatsPosSpd[rb];
+            vec2 rScale = uRemoteBoatsScale[rb];
             vec2 rRel = finalWorld.xz - rps.xz;
-            if (dot(rRel, rRel) > 100.0) continue;
+            float maxCapR = 10.0 * rScale.x;
+            if (dot(rRel, rRel) > maxCapR * maxCapR) continue;
             vec2 rFwdV = uRemoteBoatsFwd[rb];
             vec2 rRight = vec2(-rFwdV.y, rFwdV.x);
-            float rFwd = dot(rRel, rFwdV);
-            float rSide = abs(dot(rRel, rRight));
+            float rFwd = dot(rRel, rFwdV) / rScale.x;
+            float rSide = abs(dot(rRel, rRight)) / rScale.y;
             if (rFwd > -6.45 && rFwd < 0.95) {
               float bt = clamp((rFwd + 7.13) / 14.53, 0.0, 1.0);
               float hb = 1.24 + (1.955 - 1.24) * pow(sin(min(1.0, bt / 0.54) * 1.5707963), 0.85);
@@ -764,6 +774,7 @@ export class OceanMesh {
         uniform float uRemoteBoatCount;
         uniform vec4 uRemoteBoatsPosSpd[${MAX_REMOTE_WAKES}];
         uniform vec2 uRemoteBoatsFwd[${MAX_REMOTE_WAKES}];
+        uniform vec2 uRemoteBoatsScale[${MAX_REMOTE_WAKES}];
         uniform sampler2D uSunShadowMap;
         uniform mat4 uSunShadowMatrix;
         uniform vec2 uSunShadowTexel;
@@ -993,12 +1004,14 @@ export class OceanMesh {
           for (int rb = 0; rb < ${MAX_REMOTE_WAKES}; rb++) {
             if (float(rb) >= uRemoteBoatCount) break;
             vec4 rps = uRemoteBoatsPosSpd[rb];
+            vec2 rScale = uRemoteBoatsScale[rb];
             vec2 rRel = vWorldPos.xz - rps.xz;
-            if (dot(rRel, rRel) > 100.0) continue;
+            float maxCapR = 10.0 * rScale.x;
+            if (dot(rRel, rRel) > maxCapR * maxCapR) continue;
             vec2 rFwdV = uRemoteBoatsFwd[rb];
             vec2 rRight = vec2(-rFwdV.y, rFwdV.x);
-            float rFwd = dot(rRel, rFwdV);
-            float rSide = abs(dot(rRel, rRight));
+            float rFwd = dot(rRel, rFwdV) / rScale.x;
+            float rSide = abs(dot(rRel, rRight)) / rScale.y;
             if (rFwd > -6.32 && rFwd < 0.78 && vWorldPos.y > rps.y - 1.25) {
               float rHb = evalFragHalfBeam(rFwd);
               float halfLimit = rFwd < -4.02 ? min(0.84, rHb * 0.65) : min(rHb - 0.24, 1.24);
@@ -1040,18 +1053,20 @@ export class OceanMesh {
             N = normalize(N + vec3(ripGrad.x, 0.0, ripGrad.y));
           }
 
-          if (uRemoteBoatCount > 0.5 && camDist < 140.0) {
+          if (uRemoteBoatCount > 0.5 && camDist < 340.0) {
             for (int rb = 0; rb < ${MAX_REMOTE_WAKES}; rb++) {
               if (float(rb) >= uRemoteBoatCount) break;
               vec4 rps = uRemoteBoatsPosSpd[rb];
               float rSpd = rps.w;
               if (rSpd <= 0.35) continue;
+              vec2 rScale = uRemoteBoatsScale[rb];
               vec2 rRel = vWorldPos.xz - rps.xz;
-              if (dot(rRel, rRel) > 1600.0) continue;
+              float maxRipR = 40.0 * rScale.x;
+              if (dot(rRel, rRel) > maxRipR * maxRipR) continue;
               vec2 rFwdV = uRemoteBoatsFwd[rb];
               vec2 rRight = vec2(-rFwdV.y, rFwdV.x);
-              float rFwd = dot(rRel, rFwdV);
-              float rSide = abs(dot(rRel, rRight));
+              float rFwd = dot(rRel, rFwdV) / rScale.x;
+              float rSide = abs(dot(rRel, rRight)) / rScale.y;
               if (rFwd > -32.0 && rFwd < 9.5 && rSide < 14.0) {
                 float rHb = evalFragHalfBeam(rFwd);
                 float slowVis = smoothstep(0.35, 2.4, rSpd) * (1.0 - smoothstep(9.0, 14.0, rSpd) * 0.20);
@@ -1464,19 +1479,22 @@ export class OceanMesh {
             hullContactFoam = hullBand * lacyCollar * max(max(slowBowCollar, fastHullCollar), waveSlapCollar);
           }
 
-          if (uRemoteBoatCount > 0.5 && camDist < 220.0) {
+          if (uRemoteBoatCount > 0.5 && camDist < 480.0) {
+            float remoteSternTurb = 0.0;
             for (int rb = 0; rb < ${MAX_REMOTE_WAKES}; rb++) {
               if (float(rb) >= uRemoteBoatCount) break;
               vec4 rps = uRemoteBoatsPosSpd[rb];
+              vec2 rScale = uRemoteBoatsScale[rb];
               vec2 rRel = vWorldPos.xz - rps.xz;
-              if (dot(rRel, rRel) > 400.0) continue;
+              float maxFoamR = 92.0 * rScale.x;
+              if (dot(rRel, rRel) > maxFoamR * maxFoamR) continue;
               vec2 rFwdV = uRemoteBoatsFwd[rb];
               vec2 rRight = vec2(-rFwdV.y, rFwdV.x);
-              float rFwd = dot(rRel, rFwdV);
-              float rSide = abs(dot(rRel, rRight));
+              float rFwd = dot(rRel, rFwdV) / rScale.x;
+              float rSide = abs(dot(rRel, rRight)) / rScale.y;
+              float rSpd = rps.w;
               float rHb = evalFragHalfBeam(rFwd);
               if (rHb > 0.1) {
-                float rSpd = rps.w;
                 if (rFwd > -9.5 && rFwd < 8.5 && rSide < 12.0) {
                   float aftBow = max(0.0, 7.35 - rFwd);
                   float bowTrack = rHb + 0.14 + pow(aftBow, 1.15) * 0.28;
@@ -1494,9 +1512,22 @@ export class OceanMesh {
                 float lacyCollar = clamp(fSample2.r * 0.72 + fSample1.r * 0.45, 0.0, 1.0);
                 hullContactFoam = max(hullContactFoam, hullBand * lacyCollar * max(max(slowBowCollar, fastHullCollar), waveSlapCollar));
               }
+              // Per-pixel Kelvin V-wake arms & trailing stern foam plume (scales properly to tall ships!)
+              if (rSpd > 0.8 && rFwd < -5.2 && rFwd > -76.0) {
+                float along = max(0.0, -6.2 - rFwd);
+                float sternBlend = smoothstep(0.0, 1.35, along);
+                float rFoamSpd = smoothstep(1.4, 5.2, rSpd);
+                float vArm = 0.85 + along * 0.34;
+                float armW = 0.72 + along * 0.055;
+                float armEnv = exp(-pow((rSide - vArm) / armW, 2.0)) * (0.40 + 0.60 * sternBlend) * exp(-along * 0.045);
+                pixelBowMoustache = max(pixelBowMoustache, armEnv * rFoamSpd * 0.92);
+                float sternCore = exp(-rSide * rSide / (1.35 + along * 0.095)) * exp(-along * 0.042) * smoothstep(-5.2, -6.6, rFwd);
+                remoteSternTurb = max(remoteSternTurb, sternCore * rFoamSpd * 1.12);
+              }
             }
             float remoteRidge = max(vWakeRidge, pixelBowMoustache * 1.15);
             bowKelvinFoam = smoothstep(0.15, 0.62, remoteRidge * (0.65 + 0.95 * foamLace) * roughWakeBoost) * (0.50 + 0.50 * foamCore);
+            sternLaceFoam = max(sternLaceFoam, smoothstep(0.16, 0.68, remoteSternTurb * (0.62 + 0.95 * foamLace) * roughWakeBoost) * 0.92);
           }
 
           float wakeFoam = clamp(bowKelvinFoam + sternLaceFoam + hullContactFoam, 0.0, 0.94);
@@ -1956,6 +1987,7 @@ export class OceanMesh {
       const b = sorted[i];
       this.remoteBoatPosSpd[i].set(b.x, b.y, b.z, Math.abs(b.speedKts));
       this.remoteBoatFwd[i].set(Math.sin(b.heading), -Math.cos(b.heading));
+      this.remoteBoatScale[i].set(b.lenScale ?? 1.0, b.beamScale ?? 1.0);
     }
     u.uRemoteBoatCount.value = count;
   }

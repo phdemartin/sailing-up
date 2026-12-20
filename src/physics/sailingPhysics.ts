@@ -492,8 +492,8 @@ export class SailingPhysics {
       s.anchorDeployed = 1;
       this.showToast(tr(`Positionné au mouillage (${depth.toFixed(1)} m de fond)`, `Positioned at anchor (${depth.toFixed(1)} m depth)`));
     } else {
-      s.sailHoist = 1.0;
-      s.heading = 0;
+      s.sailHoist = Math.max(s.sailHoist, 1.0);
+      // Preserve current heading / point of sail when relocating on the chart in open water
       s.vx = 1.6 * Math.sin(s.heading);
       s.vz = -1.6 * Math.cos(s.heading);
       s.anchorState = 'STOWED';
