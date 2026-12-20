@@ -15,7 +15,7 @@ const FEEDBACK_RATE_MAX = 3;
 const feedbackRateMap = new Map();
 const ACTIVE_SESSION_TTL_MS = 110_000;
 const ALLOWED_MAPS = new Set(['kerrera', 'fastnet', 'stbarth', 'solent']);
-const ALLOWED_BOATS = new Set(['tally-ho', 'jolie-brise', 'la-goleta', 'johanna-lucretia', 'la-belle-poule', 'tuiga', 'lady-anne', 'pen-duick', 'duyfken', 'hermione']);
+const ALLOWED_BOATS = new Set(['tally-ho', 'jolie-brise', 'la-goleta', 'johanna-lucretia', 'la-belle-poule', 'tuiga', 'lady-anne', 'pen-duick', 'duyfken', 'hermione', 'victory']);
 const VISITOR_MILESTONES = [1, 5, 15, 30, 50, 100, 250, 500];
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_ROOMS = 100;
@@ -611,7 +611,7 @@ function handleFeedbackPost(req, res) {
       .replace(/[\r\n]+/g, ' ')
       .trim()
       .slice(0, 100);
-    const lang = data.lang === 'en' ? 'en' : 'fr';
+    const lang = data.lang === 'en' ? 'en' : data.lang === 'es' ? 'es' : 'fr';
 
     const entry = {
       id: crypto.randomBytes(6).toString('hex'),
@@ -851,9 +851,9 @@ const statsState = {
   peakOnlineToday: 0,
   peakOnlineAllTime: 0,
   peakOnlineThisHour: 0,
-  boatsToday: { 'tally-ho': 0, 'jolie-brise': 0, 'la-goleta': 0, 'johanna-lucretia': 0, 'la-belle-poule': 0, tuiga: 0, 'lady-anne': 0, 'pen-duick': 0, duyfken: 0, hermione: 0 },
+  boatsToday: { 'tally-ho': 0, 'jolie-brise': 0, 'la-goleta': 0, 'johanna-lucretia': 0, 'la-belle-poule': 0, tuiga: 0, 'lady-anne': 0, 'pen-duick': 0, duyfken: 0, hermione: 0, victory: 0 },
   mapsToday: { solent: 0, fastnet: 0, stbarth: 0, kerrera: 0 },
-  langsToday: { en: 0, fr: 0 },
+  langsToday: { en: 0, fr: 0, es: 0 },
   devicesToday: { desktop: 0, mobile: 0, tablet: 0 },
   qualitiesToday: { ld: 0, med: 0, hd: 0 },
   countriesToday: {},
@@ -905,9 +905,9 @@ function ensureStatsDayCurrent() {
     statsState.todayKey = key;
     statsState.todayIpHashes = [];
     statsState.peakOnlineToday = 0;
-    statsState.boatsToday = { 'tally-ho': 0, 'jolie-brise': 0, 'la-goleta': 0, 'johanna-lucretia': 0, 'la-belle-poule': 0, tuiga: 0, 'lady-anne': 0, 'pen-duick': 0, duyfken: 0, hermione: 0 };
+    statsState.boatsToday = { 'tally-ho': 0, 'jolie-brise': 0, 'la-goleta': 0, 'johanna-lucretia': 0, 'la-belle-poule': 0, tuiga: 0, 'lady-anne': 0, 'pen-duick': 0, duyfken: 0, hermione: 0, victory: 0 };
     statsState.mapsToday = { solent: 0, fastnet: 0, stbarth: 0, kerrera: 0 };
-    statsState.langsToday = { en: 0, fr: 0 };
+    statsState.langsToday = { en: 0, fr: 0, es: 0 };
     statsState.devicesToday = { desktop: 0, mobile: 0, tablet: 0 };
     statsState.qualitiesToday = { ld: 0, med: 0, hd: 0 };
     statsState.countriesToday = {};
@@ -1082,7 +1082,7 @@ function handlePingPost(req, res) {
     const sidRaw = String(data.sid || ipHash).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || ipHash;
     const mapId = ALLOWED_MAPS.has(data.mapId) ? data.mapId : 'stbarth';
     const boatId = ALLOWED_BOATS.has(data.boatId) ? data.boatId : 'tally-ho';
-    const lang = data.lang === 'en' ? 'en' : 'fr';
+    const lang = data.lang === 'en' ? 'en' : data.lang === 'es' ? 'es' : 'fr';
     const quality = ALLOWED_QUALITIES.has(data.quality) ? data.quality : 'med';
     const deviceType = ALLOWED_DEVICES.has(data.deviceType) ? data.deviceType : 'desktop';
     const device = String(data.device || (deviceType === 'mobile' ? 'Mobile' : deviceType === 'tablet' ? 'Tablette' : 'PC'))
@@ -1171,9 +1171,9 @@ function handleStatusGet(req, res, pathToken, forcedFormat) {
               : '🟢 ';
         const title = `${prefix}${s.onlineNow} en ligne (pic ${s.peakHour}) · ${s.visitorsToday} visiteurs aujourd’hui · Serveur OK`;
         const pubDate = new Date(s.timestamp).toUTCString();
-        const boatsStr = `Tally Ho: ${s.boatsToday?.['tally-ho'] || 0} | Jolie Brise: ${s.boatsToday?.['jolie-brise'] || 0} | La Goleta: ${s.boatsToday?.['la-goleta'] || 0} | Johanna Lucretia: ${s.boatsToday?.['johanna-lucretia'] || 0} | La Belle Poule: ${s.boatsToday?.['la-belle-poule'] || 0} | Tuiga: ${s.boatsToday?.tuiga || 0} | Lady Anne: ${s.boatsToday?.['lady-anne'] || 0} | Pen Duick: ${s.boatsToday?.['pen-duick'] || 0} | Duyfken: ${s.boatsToday?.duyfken || 0} | L'Hermione: ${s.boatsToday?.hermione || 0}`;
+        const boatsStr = `Tally Ho: ${s.boatsToday?.['tally-ho'] || 0} | Jolie Brise: ${s.boatsToday?.['jolie-brise'] || 0} | La Goleta: ${s.boatsToday?.['la-goleta'] || 0} | Johanna Lucretia: ${s.boatsToday?.['johanna-lucretia'] || 0} | La Belle Poule: ${s.boatsToday?.['la-belle-poule'] || 0} | Tuiga: ${s.boatsToday?.tuiga || 0} | Lady Anne: ${s.boatsToday?.['lady-anne'] || 0} | Pen Duick: ${s.boatsToday?.['pen-duick'] || 0} | Duyfken: ${s.boatsToday?.duyfken || 0} | L'Hermione: ${s.boatsToday?.hermione || 0} | HMS Victory: ${s.boatsToday?.victory || 0}`;
         const mapsStr = `Solent: ${s.mapsToday?.solent || 0} | Fastnet: ${s.mapsToday?.fastnet || 0} | St-Barth: ${s.mapsToday?.stbarth || 0} | Écosse: ${s.mapsToday?.kerrera || 0}`;
-        const langsStr = `EN: ${s.langsToday?.en || 0} | FR: ${s.langsToday?.fr || 0}`;
+        const langsStr = `EN: ${s.langsToday?.en || 0} | FR: ${s.langsToday?.fr || 0} | ES: ${s.langsToday?.es || 0}`;
         const descHtml = [
           `<p><strong>Connectés (au relevé) :</strong> ${s.onlineNow} navigateur(s) &nbsp;|&nbsp; <strong>Pic heure :</strong> ${s.peakHour} &nbsp;|&nbsp; <strong>Multijoueur :</strong> ${s.wsPlayers} joueur(s) (${s.wsRooms} salon(s))</p>`,
           `<p><strong>Visiteurs aujourd’hui :</strong> ${s.visitorsToday} (pic simultané : ${s.peakOnlineToday}) &nbsp;|&nbsp; <strong>Total cumulé :</strong> ${s.totalVisitorsAllTime}</p>`,
@@ -1235,7 +1235,7 @@ ${itemsXml}
           .join('');
 
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="20"><title>Tally Ho · État du serveur</title><style>body{margin:0;padding:24px;background:#07131d;color:#eef4f8;font-family:system-ui,sans-serif;max-width:960px;margin-inline:auto}h1{color:#f4d28b;font-size:20px;margin:0 0 4px}.sub{color:#8ea3b0;font-size:12px;margin-bottom:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}.card{background:#0f2232;border:1px solid #254156;border-radius:10px;padding:12px 14px}.lbl{font-size:11px;color:#8ea3b0;text-transform:uppercase;letter-spacing:.06em}.val{font-size:26px;font-weight:800;color:#5be09d;margin-top:4px}.val.gold{color:#ffd978}.box{background:#0f2232;border:1px solid #254156;border-radius:10px;padding:14px;margin-bottom:12px;line-height:1.6}h2{font-size:13px;color:#ecd08c;margin:0 0 8px;text-transform:uppercase;letter-spacing:.06em}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #1d3548}th{color:#8ea3b0;font-size:11px;text-transform:uppercase}a{color:#8ee2ff}</style></head><body><h1>⛵ Tally Ho Simulator — État en direct</h1><div class="sub">Actualisation auto toutes les 20 s · ${escapeHtml(m.timestamp)} · Uptime Node : ${escapeHtml(formatUptime(m.uptimeSec))}</div><div class="grid"><div class="card"><div class="lbl">En ligne maintenant</div><div class="val">${m.onlineNow}</div></div><div class="card"><div class="lbl">Visiteurs aujourd’hui</div><div class="val gold">${m.visitorsToday}</div></div><div class="card"><div class="lbl">Pic simultané (jour)</div><div class="val gold">${m.peakOnlineToday}</div></div><div class="card"><div class="lbl">Total cumulé</div><div class="val">${m.totalVisitorsAllTime}</div></div></div><div class="box"><h2>Santé du serveur</h2>CPU Load : <strong>${m.load1} / ${m.load5}</strong> &nbsp;|&nbsp; RAM VPS : <strong>${m.memUsedPct}%</strong> &nbsp;|&nbsp; Node RSS : <strong>${m.nodeRssMb} Mo</strong> &nbsp;|&nbsp; Messages reçus : <strong>${m.feedbackCount}</strong></div><div class="box"><h2>Salons Multijoueur (${m.wsRooms} · ${m.wsPlayers} joueur(s))</h2>${roomsHtml}</div><div class="box"><h2>Répartition du jour</h2><strong>Voiliers :</strong> Tally Ho (${m.boatsToday['tally-ho']}) · Jolie Brise (${m.boatsToday['jolie-brise']}) · La Goleta (${m.boatsToday['la-goleta']}) · Johanna Lucretia (${m.boatsToday['johanna-lucretia'] || 0}) · La Belle Poule (${m.boatsToday['la-belle-poule'] || 0}) · Tuiga (${m.boatsToday.tuiga || 0}) · The Lady Anne (${m.boatsToday['lady-anne'] || 0}) · Pen Duick (${m.boatsToday['pen-duick'] || 0}) · Duyfken (${m.boatsToday.duyfken || 0}) · L’Hermione (${m.boatsToday.hermione || 0})<br/><strong>Plans d’eau :</strong> Solent (${m.mapsToday.solent}) · Fastnet (${m.mapsToday.fastnet}) · St-Barth (${m.mapsToday.stbarth}) · Écosse (${m.mapsToday.kerrera})<br/><strong>Appareils :</strong> 💻 PC (${m.devicesToday.desktop || 0}) · 📱 Mobile (${m.devicesToday.mobile || 0}) · 📲 Tablette (${m.devicesToday.tablet || 0}) &nbsp;|&nbsp; <strong>Qualité :</strong> HD (${m.qualitiesToday.hd || 0}) · Std (${m.qualitiesToday.med || 0}) · LD (${m.qualitiesToday.ld || 0})<br/><strong>Pays :</strong> ${countriesSummary}<br/><strong>Langues :</strong> EN (${m.langsToday.en}) · FR (${m.langsToday.fr})</div><div class="box"><h2>Sessions actives (${activeSessions.size})</h2>${sessionsRows ? `<table><thead><tr><th>Voilier</th><th>Plan d’eau</th><th>Pays</th><th>Appareil</th><th>Qualité</th><th>Langue</th><th>Dernier signal</th></tr></thead><tbody>${sessionsRows}</tbody></table>` : '<span style="color:#8ea3b0">Aucun navigateur actif dans les 2 dernières minutes.</span>'}</div></body></html>`);
+  res.end(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="20"><title>Tally Ho · État du serveur</title><style>body{margin:0;padding:24px;background:#07131d;color:#eef4f8;font-family:system-ui,sans-serif;max-width:960px;margin-inline:auto}h1{color:#f4d28b;font-size:20px;margin:0 0 4px}.sub{color:#8ea3b0;font-size:12px;margin-bottom:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}.card{background:#0f2232;border:1px solid #254156;border-radius:10px;padding:12px 14px}.lbl{font-size:11px;color:#8ea3b0;text-transform:uppercase;letter-spacing:.06em}.val{font-size:26px;font-weight:800;color:#5be09d;margin-top:4px}.val.gold{color:#ffd978}.box{background:#0f2232;border:1px solid #254156;border-radius:10px;padding:14px;margin-bottom:12px;line-height:1.6}h2{font-size:13px;color:#ecd08c;margin:0 0 8px;text-transform:uppercase;letter-spacing:.06em}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #1d3548}th{color:#8ea3b0;font-size:11px;text-transform:uppercase}a{color:#8ee2ff}</style></head><body><h1>⛵ Tally Ho Simulator — État en direct</h1><div class="sub">Actualisation auto toutes les 20 s · ${escapeHtml(m.timestamp)} · Uptime Node : ${escapeHtml(formatUptime(m.uptimeSec))}</div><div class="grid"><div class="card"><div class="lbl">En ligne maintenant</div><div class="val">${m.onlineNow}</div></div><div class="card"><div class="lbl">Visiteurs aujourd’hui</div><div class="val gold">${m.visitorsToday}</div></div><div class="card"><div class="lbl">Pic simultané (jour)</div><div class="val gold">${m.peakOnlineToday}</div></div><div class="card"><div class="lbl">Total cumulé</div><div class="val">${m.totalVisitorsAllTime}</div></div></div><div class="box"><h2>Santé du serveur</h2>CPU Load : <strong>${m.load1} / ${m.load5}</strong> &nbsp;|&nbsp; RAM VPS : <strong>${m.memUsedPct}%</strong> &nbsp;|&nbsp; Node RSS : <strong>${m.nodeRssMb} Mo</strong> &nbsp;|&nbsp; Messages reçus : <strong>${m.feedbackCount}</strong></div><div class="box"><h2>Salons Multijoueur (${m.wsRooms} · ${m.wsPlayers} joueur(s))</h2>${roomsHtml}</div><div class="box"><h2>Répartition du jour</h2><strong>Voiliers :</strong> Tally Ho (${m.boatsToday['tally-ho']}) · Jolie Brise (${m.boatsToday['jolie-brise']}) · La Goleta (${m.boatsToday['la-goleta']}) · Johanna Lucretia (${m.boatsToday['johanna-lucretia'] || 0}) · La Belle Poule (${m.boatsToday['la-belle-poule'] || 0}) · Tuiga (${m.boatsToday.tuiga || 0}) · The Lady Anne (${m.boatsToday['lady-anne'] || 0}) · Pen Duick (${m.boatsToday['pen-duick'] || 0}) · Duyfken (${m.boatsToday.duyfken || 0}) · L’Hermione (${m.boatsToday.hermione || 0}) · HMS Victory (${m.boatsToday.victory || 0})<br/><strong>Plans d’eau :</strong> Solent (${m.mapsToday.solent}) · Fastnet (${m.mapsToday.fastnet}) · St-Barth (${m.mapsToday.stbarth}) · Écosse (${m.mapsToday.kerrera})<br/><strong>Appareils :</strong> 💻 PC (${m.devicesToday.desktop || 0}) · 📱 Mobile (${m.devicesToday.mobile || 0}) · 📲 Tablette (${m.devicesToday.tablet || 0}) &nbsp;|&nbsp; <strong>Qualité :</strong> HD (${m.qualitiesToday.hd || 0}) · Std (${m.qualitiesToday.med || 0}) · LD (${m.qualitiesToday.ld || 0})<br/><strong>Pays :</strong> ${countriesSummary}<br/><strong>Langues :</strong> EN (${m.langsToday.en}) · FR (${m.langsToday.fr}) · ES (${m.langsToday.es || 0})</div><div class="box"><h2>Sessions actives (${activeSessions.size})</h2>${sessionsRows ? `<table><thead><tr><th>Voilier</th><th>Plan d’eau</th><th>Pays</th><th>Appareil</th><th>Qualité</th><th>Langue</th><th>Dernier signal</th></tr></thead><tbody>${sessionsRows}</tbody></table>` : '<span style="color:#8ea3b0">Aucun navigateur actif dans les 2 dernières minutes.</span>'}</div></body></html>`);
 }
 
 const server = http.createServer((req, res) => {
