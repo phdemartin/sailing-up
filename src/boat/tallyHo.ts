@@ -4820,14 +4820,14 @@ export class TallyHoBoat {
       : isFrigate
         ? ([0.62, 11.30, 26.33] as const)
       : isDutchJacht
-        ? ([0.32, 7.65, 13.28] as const)
+        ? ([0.32, 7.65, 13.16] as const)
         : JOHANNA_RIG.ensignStaffTop;
     const bot = isVic
       ? ([0.68, 14.40, 33.65] as const)
       : isFrigate
         ? ([0.55, 8.85, 24.10] as const)
       : isDutchJacht
-        ? ([0.27, 6.25, 9.65] as const)
+        ? ([0.26, 6.25, 12.10] as const)
         : JOHANNA_RIG.ensignStaffBot;
     const tailDirX = -Math.sin(p.awaRad);
     const tailDirZ = Math.cos(p.awaRad);
@@ -4838,12 +4838,16 @@ export class TallyHoBoat {
 
     for (let iv = 0; iv <= vSegs; iv++) {
       const v = iv / vSegs; // 0 = bottom hoist, 1 = top hoist (Union Jack canton!)
-      const hx = THREE.MathUtils.lerp(bot[0], top[0], v);
+      const staffX = THREE.MathUtils.lerp(bot[0], top[0], v);
       const hy = THREE.MathUtils.lerp(bot[1], top[1], v);
-      const hz = THREE.MathUtils.lerp(bot[2], top[2], v);
+      const staffZ = THREE.MathUtils.lerp(bot[2], top[2], v);
 
       for (let iu = 0; iu <= uSegs; iu++) {
         const u = iu / uSegs;
+        // Hoist edge stays pinned flush to the raked staff (u=0), while gravity pulls the fly vertically!
+        const vertBlend = Math.min(1, u * 1.4);
+        const hx = THREE.MathUtils.lerp(staffX, top[0], vertBlend * 0.55);
+        const hz = THREE.MathUtils.lerp(staffZ, top[2], vertBlend * 0.55);
         const ripple =
           Math.sin(p.time * (11.5 + p.windPressure * 4.5) - u * 6.8 + v * 1.1) *
           u *

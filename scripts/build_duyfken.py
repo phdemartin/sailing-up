@@ -919,10 +919,11 @@ def build_duyfken_hull(mats):
         bpy.context.collection.objects.link(do)
 
     # MainDeck follows the exact smooth sheer curve 0.88m below the sheer rail so EVERY gunport sits cleanly below the caprail!
-    build_solid_deck("MainDeck", -3.4, 8.25, 1.24, follow_sheer_offset=-0.88)
+    build_solid_deck("MainDeck", -8.60, 8.25, 1.24, follow_sheer_offset=-0.88)
     build_solid_deck("ForeCastleDeck", 3.35, 7.45, 2.48, sheer_slope=0.122)
-    # ONE continuous rising Quarterdeck/Poop Deck with a REAL open rectangular cutout under WhipstaffHood (y=-5.40..-4.44)!
-    build_solid_deck("QuarterDeck", -8.78, -1.80, 4.10, sheer_slope=-0.212, cutout=(0.94, -5.40, -4.44))
+    # ONE continuous rising Quarterdeck/Poop Deck with a REAL open rectangular cutout strictly INSIDE WhipstaffHood!
+    # Check against raked Y so the opening never leaks aft past WhipstaffHood (y=-5.42..-4.42) near MizzenMast!
+    build_solid_deck("QuarterDeck", -8.78, -1.80, 4.10, sheer_slope=-0.212, cutout=(0.82, -5.05, -4.45))
 
     # Forecastle aft bulkhead closing the step from curved MainDeck up to ForeCastleDeck at y = +3.36
     fc_in_w = max(1.2, duyf_hull_w(3.36, 0.85) * 2.0 - 0.36)
