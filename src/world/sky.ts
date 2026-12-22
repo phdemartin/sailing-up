@@ -363,7 +363,9 @@ export class SkyAtmosphere {
   private readonly _snappedTarget = new THREE.Vector3();
   private readonly _shadowFocus = new THREE.Vector3();
   private readonly _lightDir = new THREE.Vector3();
-  private readonly shadowFrustumHalf = 28;
+  private shadowFrustumHalf = 28;
+  private shadowLightDist = 75;
+  private shadowFocusHeight = 4.5;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -573,8 +575,8 @@ export class SkyAtmosphere {
           float sunDot = max(dot(dir, uSunDir), 0.0);
           float sunVis = smoothstep(-0.08, 0.14, uSunDir.y);
           float sunClear = (1.0 - smoothstep(0.32, 0.92, uCloudCover) * 0.94) * (1.0 - smoothstep(0.20, 0.65, uStorminess) * 0.95);
-          // Rich warm sunset/sunrise horizon belt + broad Mie scatter
-          col += vec3(1.05, 0.36, 0.10) * pow(sunDot, 2.8) * uTwilight * (1.0 - elev * 0.58) * 1.05 * (0.25 + 0.75 * sunClear);
+          // Rich golden-amber sunset/sunrise horizon belt + broad Mie scatter
+          col += vec3(1.05, 0.56, 0.14) * pow(sunDot, 2.8) * uTwilight * (1.0 - elev * 0.58) * 1.05 * (0.25 + 0.75 * sunClear);
           col += uSunColor * pow(sunDot, 5.5) * (0.20 + 0.16 * uAerosol) * sunVis * (0.25 + 0.75 * sunClear);
           col += uSunColor * pow(sunDot, 32.0) * 0.38 * sunVis * sunClear;
           col += uSunColor * pow(sunDot, 320.0) * 1.15 * smoothstep(-0.02, 0.08, uSunDir.y) * sunClear;
@@ -750,11 +752,13 @@ export class SkyAtmosphere {
               // Volumetric Crepuscular Rays ("God Rays") slicing diagonally out from broken cloud gaps!
               float rayWindow = smoothstep(0.08, 0.28, uLowCloud) * (1.0 - smoothstep(0.86, 0.99, uLowCloud));
               if (rayWindow > 0.01 && sunVis > 0.02 && sunDot > 0.22 && uSunDir.y > 0.01) {
-                // Radial angle around the sun in the sky tangent plane for crisp individual light shafts
-                vec3 sRight = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir));
+                // Unit vector around the sun in the sky tangent plane — ZERO atan(0,0) NaN & ZERO branch cut!
+                vec3 sRef = abs(uSunDir.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+                vec3 sRight = normalize(cross(sRef, uSunDir));
                 vec3 sUp = cross(uSunDir, sRight);
                 vec3 dOff = dir - uSunDir * dot(dir, uSunDir);
-                float rayAng = atan(dot(dOff, sUp), dot(dOff, sRight));
+                float dOffLen = length(dOff);
+                vec2 rayUnitRaw = dOffLen > 1e-4 ? vec2(dot(dOff, sRight), dot(dOff, sUp)) / dOffLen : vec2(1.0, 0.0);
 
                 // 6-tap volumetric cloud-gap march from pixel toward sun + crisp angular beam modulation
                 float raySum = 0.0;
@@ -774,10 +778,13 @@ export class SkyAtmosphere {
                 }
                 raySum /= 3.55;
 
-                // Fine crepuscular beam striations aligned radially to uSunDir (drifting slowly with clouds!)
+                // Fine crepuscular beam striations sampled on the periodic unit circle (ZERO NaN, ZERO seam!)
                 float angDrift = uTime * 0.015;
-                float beams = fbm3(vec2(rayAng * 4.5 + angDrift, 1.3)) * 0.65
-                            + fbm3(vec2(rayAng * 10.5 - angDrift * 0.7, 3.7)) * 0.35;
+                float ca = cos(angDrift);
+                float sa = sin(angDrift);
+                vec2 rayUnit = vec2(rayUnitRaw.x * ca - rayUnitRaw.y * sa, rayUnitRaw.x * sa + rayUnitRaw.y * ca);
+                float beams = fbm3(rayUnit * 2.8 + vec2(1.3, 2.7)) * 0.62
+                            + fbm3(rayUnit * 6.2 + vec2(-2.1, 3.7)) * 0.38;
                 float crispShafts = smoothstep(0.36, 0.76, beams);
 
                 // Radial falloff from sun cone, strongest streaming downward below the cloud deck!
@@ -807,7 +814,7 @@ export class SkyAtmosphere {
           float mist = 1.0 - smoothstep(0.0, mistHeight, abs(dir.y));
           col = mix(col, horizCol, mist * mix(0.70, 0.94, uAerosol));
 
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(12.0)), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -917,7 +924,7 @@ export class SkyAtmosphere {
           float halo = exp(-r2 * 9.5) * 0.32;
           float intensity = (core + halo) * vAlpha;
           vec3 col = mix(vColor, vec3(1.0), core * 0.45) * intensity;
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(12.0)), 1.0);
         }
       `,
     });
@@ -1110,20 +1117,21 @@ export class SkyAtmosphere {
 
     const daylight = smoothstep(-7.5, 14.0, sunElevDeg);
     const night = 1.0 - daylight;
-    const twilight = Math.exp(-Math.pow((sunElevDeg - 2.0) / 8.2, 2));
+    // Tighter twilight band so true night stays 100% pure midnight-blue (zero pink bleed onto night waves!)
+    const twilight = Math.exp(-Math.pow((sunElevDeg - 1.5) / 5.6, 2));
     this.daylightFactor = daylight;
     this.nightFactor = night;
     this.twilightFactor = twilight;
 
-    // Sky horizon & zenith colors: crisp vibrant azure in clear sun -> moody slate under overcast -> crimson-gold twilight
+    // Sky horizon & zenith colors: crisp vibrant azure -> golden-amber sunset (HIGH green so blue+gold NEVER turns candy-pink!) -> pure midnight blue
     const dayClearHoriz = new THREE.Color(0x9bd0ef);
     const dayOverHoriz = new THREE.Color(0x4c5a67);
     const dayClearZen = new THREE.Color(0x1654a0);
     const dayOverZen = new THREE.Color(0x2d3a46);
-    const twiHoriz = new THREE.Color(0xe65c28);
-    const twiZen = new THREE.Color(0x1d2d58);
-    const nightHoriz = new THREE.Color(0x0b1626);
-    const nightZen = new THREE.Color(0x030712);
+    const twiHoriz = new THREE.Color(0xf29b38);
+    const twiZen = new THREE.Color(0x102446);
+    const nightHoriz = new THREE.Color(0x091628);
+    const nightZen = new THREE.Color(0x020712);
 
     const storm = this.storminess;
     const dayStormHoriz = new THREE.Color(0x1f2834);
@@ -1131,14 +1139,14 @@ export class SkyAtmosphere {
     const dayHoriz = dayClearHoriz.clone().lerp(dayOverHoriz, cc).lerp(dayStormHoriz, storm * 0.88);
     const dayZen = dayClearZen.clone().lerp(dayOverZen, cc).lerp(dayStormZen, storm * 0.90);
 
-    this.skyHorizon.copy(nightHoriz).lerp(dayHoriz, daylight).lerp(twiHoriz, twilight * (1.0 - cc * 0.60) * (1.0 - storm * 0.65) * 0.80);
+    this.skyHorizon.copy(nightHoriz).lerp(dayHoriz, daylight).lerp(twiHoriz, twilight * (1.0 - cc * 0.60) * (1.0 - storm * 0.65) * 0.82);
     this.skyZenith.copy(nightZen).lerp(dayZen, daylight).lerp(twiZen, twilight * (1.0 - storm * 0.55) * 0.65);
     this.fogColor.copy(this.skyHorizon);
 
-    // Solar vs lunar directional light color & intensity (physically attenuated under overcast & menacing thunderheads)
-    const noonSunCol = new THREE.Color(0xfff2dc);
-    const amberSunCol = new THREE.Color(0xf8a052);
-    const lowSunCol = new THREE.Color(0xf25c28);
+    // Solar vs lunar directional light color & intensity (golden-amber sunset, never salmon/pink!)
+    const noonSunCol = new THREE.Color(0xfff4de);
+    const amberSunCol = new THREE.Color(0xffb454);
+    const lowSunCol = new THREE.Color(0xff8a24);
     const overcastSunCol = new THREE.Color(0x9aa8b6);
     const sunCol = (
       sunElevDeg < 12
@@ -1289,7 +1297,7 @@ export class SkyAtmosphere {
     }
     this._lightUp.crossVectors(activeDir, this._lightRight).normalize();
 
-    this._shadowFocus.set(boatPos.x, boatPos.y + 4.5, boatPos.z);
+    this._shadowFocus.set(boatPos.x, boatPos.y + this.shadowFocusHeight, boatPos.z);
     const u = Math.round(this._shadowFocus.dot(this._lightRight) / texel) * texel;
     const v = Math.round(this._shadowFocus.dot(this._lightUp) / texel) * texel;
     const w = this._shadowFocus.dot(activeDir);
@@ -1301,8 +1309,23 @@ export class SkyAtmosphere {
       .addScaledVector(activeDir, w);
 
     this.sunLight.target.position.copy(this._snappedTarget);
-    this.sunLight.position.copy(this._snappedTarget).addScaledVector(activeDir, 75);
+    this.sunLight.position.copy(this._snappedTarget).addScaledVector(activeDir, this.shadowLightDist);
     this.sunLight.target.updateMatrixWorld();
+  }
+
+  public setShadowFrustum(halfSize: number, focusHeight = 4.5) {
+    const h = Math.max(24, halfSize);
+    this.shadowFrustumHalf = h;
+    this.shadowFocusHeight = focusHeight;
+    this.shadowLightDist = Math.max(75, h * 2.1);
+    const cam = this.sunLight.shadow.camera;
+    cam.left = -h;
+    cam.right = h;
+    cam.top = h;
+    cam.bottom = -h;
+    // Generous far plane so tall ships at 1°–5° sunset cast unbroken shadows hundreds of meters across the sea!
+    cam.far = Math.max(420, this.shadowLightDist + h * 7.5);
+    cam.updateProjectionMatrix();
   }
 
   public setShadowMapSize(size: number) {

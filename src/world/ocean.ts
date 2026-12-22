@@ -791,11 +791,12 @@ export class OceanMesh {
           }
           float edge = smoothstep(0.02, 0.10, proj.x) * smoothstep(0.98, 0.90, proj.x)
                      * smoothstep(0.02, 0.10, proj.y) * smoothstep(0.98, 0.90, proj.y);
-          // Organic wave-ripple distortion of shadow boundary + wide 2-ring Gaussian penumbra blur
-          vec2 uvBase = proj.xy + waveN.xz * 0.0024;
-          float bias = 0.0014;
-          vec2 r1 = uSunShadowTexel * 5.2;
-          vec2 r2 = uSunShadowTexel * 11.5;
+          // Tighten shadow penumbra & bias at grazing sunset angles so 1 texel doesn't stretch 20m along the water behind the stern!
+          float lowSunTight = mix(0.24, 1.0, smoothstep(0.02, 0.26, uSunDir.y));
+          vec2 uvBase = proj.xy + waveN.xz * (0.0020 * lowSunTight);
+          float bias = mix(0.00045, 0.0012, lowSunTight);
+          vec2 r1 = uSunShadowTexel * (4.5 * lowSunTight);
+          vec2 r2 = uSunShadowTexel * (10.0 * lowSunTight);
           float occ = 0.0;
           // Center (weight 2.0)
           occ += ((proj.z - bias > unpackRGBAToDepth(texture2D(uSunShadowMap, uvBase))) ? 1.0 : 0.0) * 2.0;
@@ -1534,10 +1535,12 @@ export class OceanMesh {
 
           float totalFoam = clamp(max(whitecap, langmuirStreaks) + shoreFoam * 0.90 + wakeFoam, 0.0, 0.94);
 
-          // Real directional sun shadow map cast by hull, masts & sails onto the ocean surface!
+          // Real directional sun/moon shadow map cast by hull, masts & sails onto the ocean surface & wake!
+          // Keep full 100% shadow occlusion at ANY drone zoom distance (sampleSunWaterShadow already fast-exits outside the boat's frustum!)
           float sunWaterShadow = 0.0;
-          if (uHasSunShadow > 0.5 && camDist < 190.0 && sunVis > 0.02) {
-            sunWaterShadow = sampleSunWaterShadow(vWorldPos, N) * sunVis * smoothstep(0.05, 0.35, uDaylight);
+          if (uHasSunShadow > 0.5 && (uSunDir.y > -0.02 || uDaylight < 0.35)) {
+            float shadowWeight = max(smoothstep(-0.02, 0.015, uSunDir.y), (1.0 - uDaylight) * 0.85);
+            sunWaterShadow = sampleSunWaterShadow(vWorldPos, N) * shadowWeight;
           }
 
           // Directional wave-slope & trough chiaroscuro relief lighting (balanced so crests never look like light-blue bands!)
@@ -1545,7 +1548,7 @@ export class OceanMesh {
           float troughShade = mix(0.74, 1.08, smoothstep(-0.85, 1.15, vCrestHeight));
           float facetRelief = mix(0.78, 1.20, waveSlopeLight) * troughShade;
           waterBody *= mix(1.0, facetRelief, 0.62);
-          waterBody *= mix(1.0, 0.72, sunWaterShadow * 0.85);
+          waterBody *= mix(1.0, 0.62, sunWaterShadow * 0.92);
 
           // Deep Emerald-Turquoise Subsurface Scattering through elevated wave crests (restrained in deep/overcast open sea!)
           float backScatter = pow(clamp(dot(V, normalize(-uSunDir + N * 0.44)), 0.0, 1.0), 3.0);
@@ -1576,9 +1579,10 @@ export class OceanMesh {
           }
 
           // Physically-based Cox-Munk / Fresnel 3-lobe GGX Sun & Moon glitter path ("traînée du soleil sur la mer")
-          vec3 H = normalize(uSunDir + V);
+          vec3 hSum = uSunDir + V;
+          vec3 H = dot(hSum, hSum) > 1e-5 ? normalize(hSum) : vec3(0.0, 1.0, 0.0);
           float NoH = max(dot(N, H), 0.0);
-          float VoH = max(dot(V, H), 0.0);
+          float VoH = clamp(dot(V, H), 0.0, 1.0);
           float specFresnel = 0.04 + 0.96 * pow(1.0 - VoH, 5.0);
           float lowSunBoost = 1.0 + 2.2 * (1.0 - smoothstep(0.02, 0.32, uSunDir.y));
           float sunAboveHoriz = smoothstep(-0.015, 0.035, uSunDir.y);
@@ -1591,22 +1595,38 @@ export class OceanMesh {
           float ggxSheen = ggxDistribution(NoH, 0.22) * 0.055 * lowSunBoost;
           // Warm golden-amber tint on sunset glitter road, crisp diamond-white at midday
           vec3 glitterCol = mix(vec3(1.0, 0.58, 0.20), uSunColor * 1.15, smoothstep(0.02, 0.25, uSunDir.y));
-          float glitterVis = mix(0.35, 1.0, sunAboveHoriz) * clearSunPath * (1.0 - totalFoam * 0.88) * (1.0 - sunWaterShadow * 0.85);
+          float glitterVis = mix(0.35, 1.0, sunAboveHoriz) * clearSunPath * (1.0 - totalFoam * 0.88) * (1.0 - sunWaterShadow * 0.98);
           // Also keep subtle silver moon glitter path at night
           float dayOrMoon = max(sunVis * sunAboveHoriz, (1.0 - uDaylight) * 0.42);
           color += glitterCol * (ggxCore + ggxPath + ggxSheen) * (0.28 + 0.72 * specFresnel) * glitterVis * dayOrMoon;
 
-          // Composite luminous crisp white sea foam & white horses tinted accurately by sky & sun (warm amber at sunset, never glowing white!)
+          // Composite natural sea foam & wake:
+          // - Ambient light comes from overhead sky; direct sunlight hits ONLY wave slopes facing the sun & outside hull shadow!
+          // - Night wake stays subtle dark silver-slate, with warm amber stern-lantern illumination close to the transom!
           vec3 foamColor = mix(vec3(0.84, 0.90, 0.94), vec3(1.0, 1.0, 1.0), clamp(foamCore + crestLip * 0.55, 0.0, 1.0));
-          float foamShade = clamp(0.92 + foamRelief * 0.50 + (waveSlopeLight - 0.5) * 0.24, 0.72, 1.14);
+          float waveFaceSun = smoothstep(0.02, 0.48, max(dot(N, uSunDir), 0.0));
+          float foamShade = clamp(0.82 + foamRelief * 0.52 + (waveSlopeLight - 0.5) * 0.34, 0.62, 1.18);
           foamColor *= foamShade;
-          vec3 nightFoamLight = uSkyHorizon * 0.45 + uSunColor * 0.12 + vec3(0.020, 0.030, 0.046);
-          float sunHeightBright = mix(0.54, 1.0, smoothstep(0.01, 0.28, uSunDir.y));
-          vec3 dayFoamLight = (uSkyHorizon * 0.62 + uSunColor * 0.44 * sunClear * (0.35 + 0.65 * sunAboveHoriz)) * sunHeightBright * overcastDim;
-          // At bright midday keep crisp white foam, while at sunset/dusk strictly preserve warm golden-rose ambient tint
-          float middayWhite = smoothstep(0.18, 0.42, uSunDir.y) * (1.0 - uCloudCover * 0.65);
-          dayFoamLight = mix(dayFoamLight, vec3(0.95) * overcastDim, middayWhite * 0.36);
-          foamColor *= mix(nightFoamLight * 0.55, dayFoamLight, smoothstep(0.0, 0.42, uDaylight));
+          vec3 overheadSky = mix(uSkyZenith, uSkyHorizon, 0.34);
+          float sunLum = dot(uSunColor, vec3(0.299, 0.587, 0.114));
+          vec3 softSunTint = mix(uSunColor, vec3(sunLum), 0.38);
+          float sunLitMask = (1.0 - sunWaterShadow * 0.88) * sunClear * sunAboveHoriz * (0.18 + 0.82 * waveFaceSun);
+          float sunHeightBright = mix(0.46, 1.0, smoothstep(0.01, 0.28, uSunDir.y));
+          vec3 dayFoamLight = (overheadSky * 0.56 + softSunTint * 0.62 * sunLitMask) * sunHeightBright * overcastDim;
+          float middayWhite = smoothstep(0.18, 0.42, uSunDir.y) * (1.0 - uCloudCover * 0.65) * (1.0 - sunWaterShadow * 0.78) * (0.25 + 0.75 * waveFaceSun);
+          dayFoamLight = mix(dayFoamLight, vec3(0.94) * overcastDim, middayWhite * 0.40);
+          // Subtle midnight-blue/silver wake at night + warm stern-lantern halo illuminating the nearby wake
+          float nightAmt = 1.0 - smoothstep(0.0, 0.42, uDaylight);
+          float sternGlow = 0.0;
+          if (nightAmt > 0.02 && bFwd < -5.8 && bFwd > -22.0 && bSide < 7.5) {
+            float dStern = length(vec2((bFwd + 7.2) * 0.58, bSide * 0.75));
+            sternGlow = exp(-dStern * 0.42) * smoothstep(-5.8, -7.0, bFwd) * nightAmt;
+          }
+          vec3 sternLanternCol = vec3(0.95, 0.54, 0.18) * sternGlow * (0.48 + 0.52 * waveSlopeLight);
+          vec3 nightFoamLight = (uSkyZenith * 0.42 + uSkyHorizon * 0.20 + uSunColor * 0.045 * (1.0 - sunWaterShadow * 0.80) * (0.25 + 0.75 * waveFaceSun)) + sternLanternCol * 0.65;
+          foamColor *= mix(nightFoamLight, dayFoamLight, smoothstep(0.0, 0.42, uDaylight));
+          // Also cast a soft warm reflection of the stern lanterns onto the dark night water ripples right behind the transom!
+          color += sternLanternCol * (0.20 + 0.35 * fresnel) * (1.0 - totalFoam * 0.65);
           foamColor *= mix(1.0, 0.82, sunWaterShadow * 0.75);
           color = mix(color, foamColor, totalFoam * mix(0.72, 0.96, smoothstep(0.0, 0.36, uDaylight)));
 

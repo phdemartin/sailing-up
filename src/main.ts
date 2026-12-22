@@ -425,6 +425,9 @@ async function bootstrap() {
     const lenS = bId === 'victory' ? 3.92 : r === 'frigate_3m' ? 2.95 : r === 'dutch_jacht' ? 1.26 : 1.0;
     const beamS = bId === 'victory' ? 4.02 : r === 'frigate_3m' ? 2.75 : r === 'dutch_jacht' ? 1.42 : 1.0;
     ocean.setBoatClass(r === 'fife15mr', lenS, beamS);
+    const shadowHalf = bId === 'victory' ? 74 : r === 'frigate_3m' ? 56 : r === 'dutch_jacht' ? 36 : 28;
+    const shadowFocusY = bId === 'victory' ? 16 : r === 'frigate_3m' ? 12 : r === 'dutch_jacht' ? 7 : 4.5;
+    sky.setShadowFrustum(shadowHalf, shadowFocusY);
   };
   syncOceanBoatScale(activeBoatId);
   ocean.setSunLight(sky.sunLight);
