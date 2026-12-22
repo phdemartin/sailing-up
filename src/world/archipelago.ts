@@ -1545,16 +1545,16 @@ export class ArchipelagoWorld {
       return (seed - 1) / 2147483646;
     };
 
-    // Dramatic exposed Atlantic breaking surf halo around Fastnet Rock & Little Fastnet
+    // Dramatic exposed Atlantic breaking spray plumes hugging Fastnet Rock & Little Fastnet
     const fastnetSurfAngles = [0.2, 0.9, 1.65, 2.35, 3.05, 3.75, 4.45, 5.15, 5.75];
     for (let i = 0; i < fastnetSurfAngles.length; i++) {
       const a = fastnetSurfAngles[i];
-      const rx = 44 + (i % 3) * 10;
-      const rz = 32 + (i % 2) * 10;
+      const rx = 30 + (i % 3) * 6;
+      const rz = 22 + (i % 2) * 6;
       surfSites.push({
-        x: FASTNET_ROCK_POS.x + Math.cos(a) * rx - (i === 4 || i === 5 ? 24 : 0),
-        z: FASTNET_ROCK_POS.z + Math.sin(a) * rz + (i === 4 || i === 5 ? 16 : 0),
-        radius: 11.5 + (i % 3) * 2.5,
+        x: FASTNET_ROCK_POS.x + Math.cos(a) * rx - (i === 4 || i === 5 ? 18 : 0),
+        z: FASTNET_ROCK_POS.z + Math.sin(a) * rz + (i === 4 || i === 5 ? 12 : 0),
+        radius: 6.5 + (i % 3) * 1.5,
         exposure: 1.0,
       });
     }

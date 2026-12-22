@@ -763,6 +763,8 @@ export class OceanMesh {
         uniform float uDaylight;
         uniform float uTwilight;
         uniform float uCloudCover;
+        uniform sampler2D uBathymetry;
+        uniform float uWorldHalfSize;
         uniform float uFreshwater;
         uniform float uTropical;
         uniform vec2 uSeabedSeed;
@@ -1186,11 +1188,15 @@ export class OceanMesh {
             hullBedShadow = (1.0 - smoothstep(0.62, 1.18, shNorm)) * smoothstep(1.25, 2.2, depthPos) * smoothstep(mix(8.0, 14.5, uTropical), 3.0, depthPos);
           }
 
+          float geomRockDepth = -1.0;
+          vec2 rockScreenUv = vec2(0.5);
           if (uHasRefraction > 0.5 && camDist < 1200.0 && vClipPos.w > 0.05) {
             // True screen-space optical Snell refraction of underwater hull, keel, rudder & textured seabed
             vec2 screenUv = clamp((vClipPos.xy / max(vClipPos.w, 0.0001)) * 0.5 + 0.5, vec2(0.002), vec2(0.998));
+            rockScreenUv = screenUv;
             float sceneDepth0 = linearizeDepth(texture2D(uRefractionDepth, screenUv).r, uCameraNear, uCameraFar);
             float waterThick0 = sceneDepth0 - vViewDepth;
+            geomRockDepth = max(0.0, waterThick0) * clamp(V.y, 0.35, 1.0);
             float refrDistFade = 1.0 - smoothstep(260.0, 1150.0, camDist);
 
             vec3 viewRefrN = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xyz;
@@ -1428,31 +1434,94 @@ export class OceanMesh {
           float crestLip = max(whiteHorseSpots, activeBreak);
           float whitecap = clamp(max(crestLip, dissolveTrail), 0.0, 0.98);
 
+          // Per-pixel bilinear bathymetry + true 3D screen-space depth intersection against actual rock/cliff meshes!
+          // Using max(fragDepth, geomRockDepth) eliminates the coarse 70m bathymetry texel square around small rocks like Fastnet
+          // while preventing open-water boat hulls from triggering cliff foam!
+          vec2 fragBathUv = clamp((vWorldPos.xz + uWorldHalfSize) / (2.0 * uWorldHalfSize), 0.0, 1.0);
+          vec4 fragBath = texture2D(uBathymetry, fragBathUv);
+          float fragDepth = -(fragBath.r * 90.0 - 35.0);
+          float fragRockSlope = fragBath.b;
+          float trueDepth = (geomRockDepth >= 0.0) ? max(fragDepth, geomRockDepth) : fragDepth;
+          float noiseWarp = (geomRockDepth >= 0.0) ? 1.65 : 3.2;
+          float organicDepth = trueDepth + (fSample1.r - 0.5) * noiseWarp + (fSample2.g - 0.5) * (noiseWarp * 0.5);
+
           // Miche Criterion (1944) shallow-water shoaling breakers (H / D >= 0.8) + compressed rolling beach surf & swash!
-          float beachZone = (1.0 - smoothstep(-0.25, 7.5, vDepth)) * (1.0 - vRockSlope * 0.52);
+          float beachZone = (1.0 - smoothstep(-0.25, 7.2, organicDepth)) * (1.0 - smoothstep(0.18, 0.52, fragRockSlope));
           // 1) True 3D Miche shoaling trigger: real incoming swells break dynamically when wave height approaches 0.8 * depth!
           float localWaveH = max(0.0, vCrestHeight * 2.0);
-          float micheRatio = localWaveH / max(0.40, vDepth);
-          float micheTrigger = smoothstep(0.42, 0.82, micheRatio) * smoothstep(0.15, 1.1, vDepth) * (1.0 - smoothstep(4.5, 9.5, vDepth));
-          float micheCrestFoam = micheTrigger * smoothstep(0.24, 0.72, foamCore * 0.72 + foamLace * 0.45) * (0.35 + 0.65 * vShelter);
+          float micheRatio = localWaveH / max(0.40, trueDepth);
+          float micheTrigger = smoothstep(0.42, 0.82, micheRatio) * smoothstep(0.15, 1.1, trueDepth) * (1.0 - smoothstep(4.5, 9.5, trueDepth));
+          float micheCrestFoam = micheTrigger * (1.0 - smoothstep(0.25, 0.65, fragRockSlope)) * smoothstep(0.24, 0.72, foamCore * 0.72 + foamLace * 0.45) * (0.35 + 0.65 * vShelter);
 
           // 2) Compressed shoaling wave trains (wavelength shortens as sqrt(depth) near the beach, bright white leading lip!)
-          float shoalCoord = sqrt(max(0.12, vDepth)) * 3.15;
+          float shoalCoord = sqrt(max(0.12, max(0.0, organicDepth))) * 3.15;
           float rollPhase = shoalCoord + uTime * (1.55 + 0.45 * windNorm) + fSample1.g * 1.65;
           float rollSin = max(0.0, sin(rollPhase));
           float rollLip = pow(rollSin, 4.2) * (0.68 + 0.32 * foamCore);
           float rollTrail = pow(max(0.0, sin(rollPhase - 0.55)), 2.2) * laceDetail * 0.58;
           // Pulsing translucent swash lace washing gently up & down the beach edge (0..2.6m depth)
           float swashPulse = 0.62 + 0.38 * sin(uTime * 1.15 + fSample2.r * 2.4);
-          float swashWeb = (1.0 - smoothstep(0.0, 2.6, vDepth)) * smoothstep(0.22, 0.78, foamLace * 0.85 + foamCore * 0.30) * swashPulse;
+          float swashWeb = (1.0 - smoothstep(0.0, 2.6, organicDepth)) * smoothstep(0.22, 0.78, foamLace * 0.85 + foamCore * 0.30) * swashPulse;
           float windSurfAmp = mix(0.32, 1.0, smoothstep(4.0, 22.0, uWindSpeed)) * (0.28 + 0.72 * vShelter);
           float beachSurf = max(micheCrestFoam * 1.15, beachZone * max(max(rollLip, rollTrail), swashWeb * 0.88) * windSurfAmp);
 
-          // Energetic plunging/surging whitewater on steep rocky cliffs & reefs
-          float rockZone = (1.0 - smoothstep(-1.1, 5.8, vDepth)) * smoothstep(0.22, 0.68, vRockSlope);
-          float rockPulse = 0.46 + 0.54 * sin(uTime * 1.85 - sqrt(max(0.15, vDepth)) * 2.8 + fSample1.r * 3.6);
-          float cliffBreaker = rockZone * max(rockPulse, micheTrigger * 0.9) * (0.48 + 0.52 * foamLace) * (0.35 + 0.65 * vShelter);
-          float shoreFoam = clamp(max(beachSurf, cliffBreaker * 1.18) * mix(1.0, 0.25, uFreshwater), 0.0, 0.98);
+          // Energetic plunging/surging whitewater strictly hugging true 3D steep rocky cliffs, skerries & sea stacks on ALL 4 maps!
+          // Because vertical cliffs & rock outcrops drop steeply into deep water, we detect 3D proximity to actual rock meshes
+          // in uRefractionDepth using depth-banded neighbor taps (zero open-ocean cost: only runs where fragDepth < 22m & exposed).
+          float rockZone = (1.0 - smoothstep(-0.3, 2.6, organicDepth)) * smoothstep(0.24, 0.70, fragRockSlope);
+          if (uHasRefraction > 0.5 && fragDepth < 22.0 && vShelter > 0.22 && camDist < 1100.0 && vClipPos.w > 0.05) {
+            // Exclude the player's own hull so sailing right beside a cliff doesn't trigger rock foam on the boat
+            float notOwnHull = smoothstep(boatHalfBeam + 1.5, boatHalfBeam + 4.5, bSide) + smoothstep(8.0, 12.0, abs(bFwd));
+            notOwnHull = clamp(notOwnHull, 0.0, 1.0);
+            float invDist = 1.0 / max(vViewDepth * 0.92, 5.0);
+            vec2 aspectScale = vec2(0.56, 1.0);
+            // Expand breaker reach dramatically in heavy swell & gale conditions
+            float swellReach = mix(0.90, 1.85, smoothstep(8.0, 34.0, uWindSpeed));
+            // Warp tap offsets organically with foam noise so the breaker collar is ragged and alive, never geometric
+            vec2 organicJit = (fSample1 - 0.5) * 0.38 + (fSample2 - 0.5) * 0.20;
+            vec2 rInner = min(vec2(0.095), aspectScale * (6.8 * swellReach * invDist));
+            vec2 rOuter = min(vec2(0.165), aspectScale * (15.5 * swellReach * invDist));
+
+            float rockHit = 0.0;
+            // Only count EMERGENT rock/cliff geometry (depth <= water surface + 0.55m), NEVER submerged 2..5m sandy lagoon seabeds!
+            // 4 diagonal inner taps (~6.8..12.5m from rock wall -> bright surging whitewater collar)
+            vec2 d0 = clamp(rockScreenUv + (vec2( 0.71,  0.71) + organicJit) * rInner, vec2(0.002), vec2(0.998));
+            vec2 d1 = clamp(rockScreenUv + (vec2(-0.71,  0.71) + organicJit) * rInner, vec2(0.002), vec2(0.998));
+            vec2 d2 = clamp(rockScreenUv + (vec2( 0.71, -0.71) + organicJit) * rInner, vec2(0.002), vec2(0.998));
+            vec2 d3 = clamp(rockScreenUv + (vec2(-0.71, -0.71) + organicJit) * rInner, vec2(0.002), vec2(0.998));
+            float t0 = linearizeDepth(texture2D(uRefractionDepth, d0).r, uCameraNear, uCameraFar) - vViewDepth;
+            float t1 = linearizeDepth(texture2D(uRefractionDepth, d1).r, uCameraNear, uCameraFar) - vViewDepth;
+            float t2 = linearizeDepth(texture2D(uRefractionDepth, d2).r, uCameraNear, uCameraFar) - vViewDepth;
+            float t3 = linearizeDepth(texture2D(uRefractionDepth, d3).r, uCameraNear, uCameraFar) - vViewDepth;
+            rockHit += (step(-16.0, t0) * (1.0 - smoothstep(-0.10, 0.55, t0))) * 0.72;
+            rockHit += (step(-16.0, t1) * (1.0 - smoothstep(-0.10, 0.55, t1))) * 0.72;
+            rockHit += (step(-16.0, t2) * (1.0 - smoothstep(-0.10, 0.55, t2))) * 0.72;
+            rockHit += (step(-16.0, t3) * (1.0 - smoothstep(-0.10, 0.55, t3))) * 0.72;
+
+            // 4 cardinal outer taps (~15.5..28.5m from rock wall -> lacy receding wash & swell rebound)
+            vec2 c0 = clamp(rockScreenUv + (vec2( 1.0,  0.0) + organicJit) * rOuter, vec2(0.002), vec2(0.998));
+            vec2 c1 = clamp(rockScreenUv + (vec2(-1.0,  0.0) + organicJit) * rOuter, vec2(0.002), vec2(0.998));
+            vec2 c2 = clamp(rockScreenUv + (vec2( 0.0,  1.0) + organicJit) * rOuter, vec2(0.002), vec2(0.998));
+            vec2 c3 = clamp(rockScreenUv + (vec2( 0.0, -1.0) + organicJit) * rOuter, vec2(0.002), vec2(0.998));
+            float o0 = linearizeDepth(texture2D(uRefractionDepth, c0).r, uCameraNear, uCameraFar) - vViewDepth;
+            float o1 = linearizeDepth(texture2D(uRefractionDepth, c1).r, uCameraNear, uCameraFar) - vViewDepth;
+            float o2 = linearizeDepth(texture2D(uRefractionDepth, c2).r, uCameraNear, uCameraFar) - vViewDepth;
+            float o3 = linearizeDepth(texture2D(uRefractionDepth, c3).r, uCameraNear, uCameraFar) - vViewDepth;
+            rockHit += (step(-22.0, o0) * (1.0 - smoothstep(-0.10, 0.55, o0))) * 0.44;
+            rockHit += (step(-22.0, o1) * (1.0 - smoothstep(-0.10, 0.55, o1))) * 0.44;
+            rockHit += (step(-22.0, o2) * (1.0 - smoothstep(-0.10, 0.55, o2))) * 0.44;
+            rockHit += (step(-22.0, o3) * (1.0 - smoothstep(-0.10, 0.55, o3))) * 0.44;
+
+            // Full strength on steep cliffs/rocks, gentler near sandy beaches (where beachSurf handles rolling surf)
+            float coastExposure = smoothstep(0.22, 0.55, vShelter);
+            float slopeBoost = mix(0.32, 1.0, smoothstep(0.14, 0.45, fragRockSlope));
+            float rockProximity = clamp(rockHit, 0.0, 1.0) * coastExposure * slopeBoost * notOwnHull;
+            rockZone = max(rockZone, rockProximity);
+          }
+          float swellImpact = clamp(0.75 + max(0.0, vCrestHeight) * 0.55 + 0.35 * sin(uTime * 1.95 + fSample1.r * 4.2 + fSample2.g * 2.5), 0.35, 1.45);
+          float rockLace = smoothstep(0.14, 0.68, foamLace * 0.88 + foamCore * 0.58);
+          float cliffBreaker = rockZone * swellImpact * rockLace * (0.50 + 0.50 * vShelter) * mix(0.55, 1.38, smoothstep(4.0, 28.0, uWindSpeed));
+          float shoreFoam = clamp(max(beachSurf, cliffBreaker * 1.15) * mix(1.0, 0.25, uFreshwater), 0.0, 0.98);
 
           // Hull-waterline contact foam collar + per-pixel bow moustache + Kelvin V-wake + stern lacy foam
           float roughWakeBoost = 1.0 + 0.34 * galeFrag;

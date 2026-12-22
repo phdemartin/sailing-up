@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import './style.css';
 import {
+  FASTNET_ROCK_POS,
   MapId,
   createBathymetryTexture,
   getActiveMapConfig,
@@ -1975,7 +1976,10 @@ async function bootstrap() {
       ocean.setReflection(null, null, false);
     }
 
-    const needRefraction = s.depthUnderKeel < 20.0 || s.baseWindSpeedKts < 22.0;
+    const nearFastnet =
+      activeMapId === 'fastnet' &&
+      Math.hypot(s.x - FASTNET_ROCK_POS.x, s.z - FASTNET_ROCK_POS.z) < 950;
+    const needRefraction = s.depthUnderKeel < 65.0 || s.baseWindSpeedKts < 24.0 || nearFastnet;
     if (waterRefraction.isEnabled() && needRefraction) {
       const refrOk = waterRefraction.render(renderer, scene, camera, ocean.mesh, [
         ...(sprayObj ? [sprayObj] : []),
