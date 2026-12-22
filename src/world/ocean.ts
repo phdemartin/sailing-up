@@ -1575,14 +1575,26 @@ export class OceanMesh {
             color *= (1.0 - aoAmt);
           }
 
-          // Physically-based dual-lobe GGX Sun & Moon glitter (crisp micro-facet sparkle + silky broad swell sheen)
+          // Physically-based Cox-Munk / Fresnel 3-lobe GGX Sun & Moon glitter path ("traînée du soleil sur la mer")
           vec3 H = normalize(uSunDir + V);
           float NoH = max(dot(N, H), 0.0);
-          float NoL = max(dot(N, uSunDir), 0.0);
-          float roughTight = mix(0.022, 0.056, windNorm);
-          float ggxTight = ggxDistribution(NoH, roughTight) * 0.074;
-          float ggxBroad = ggxDistribution(NoH, 0.145) * 0.042;
-          color += uSunColor * (ggxTight + ggxBroad) * NoL * (1.0 - totalFoam * 0.90) * sunVis * (1.0 - sunWaterShadow * 0.82);
+          float VoH = max(dot(V, H), 0.0);
+          float specFresnel = 0.04 + 0.96 * pow(1.0 - VoH, 5.0);
+          float lowSunBoost = 1.0 + 2.2 * (1.0 - smoothstep(0.02, 0.32, uSunDir.y));
+          float sunAboveHoriz = smoothstep(-0.015, 0.035, uSunDir.y);
+          float clearSunPath = 1.0 - smoothstep(0.32, 0.92, uCloudCover) * 0.90;
+          // At sunset, grazing Fresnel -> 1.0 produces a blazing molten-gold glitter road from horizon to foreground!
+          float roughCore = mix(0.016, 0.044, windNorm);
+          float roughPath = mix(0.055, 0.118, windNorm);
+          float ggxCore = ggxDistribution(NoH, roughCore) * 0.16;
+          float ggxPath = ggxDistribution(NoH, roughPath) * 0.13 * lowSunBoost;
+          float ggxSheen = ggxDistribution(NoH, 0.22) * 0.055 * lowSunBoost;
+          // Warm golden-amber tint on sunset glitter road, crisp diamond-white at midday
+          vec3 glitterCol = mix(vec3(1.0, 0.58, 0.20), uSunColor * 1.15, smoothstep(0.02, 0.25, uSunDir.y));
+          float glitterVis = mix(0.35, 1.0, sunAboveHoriz) * clearSunPath * (1.0 - totalFoam * 0.88) * (1.0 - sunWaterShadow * 0.85);
+          // Also keep subtle silver moon glitter path at night
+          float dayOrMoon = max(sunVis * sunAboveHoriz, (1.0 - uDaylight) * 0.42);
+          color += glitterCol * (ggxCore + ggxPath + ggxSheen) * (0.28 + 0.72 * specFresnel) * glitterVis * dayOrMoon;
 
           // Composite luminous crisp white sea foam & white horses with high contrast against deep navy sea
           vec3 foamColor = mix(vec3(0.84, 0.90, 0.94), vec3(1.0, 1.0, 1.0), clamp(foamCore + crestLip * 0.55, 0.0, 1.0));

@@ -569,14 +569,25 @@ export class SkyAtmosphere {
           vec3 horizCol = mix(uSkyHorizon, mix(uSkyHorizon, vec3(0.74, 0.78, 0.82), 0.35), uAerosol * (1.0 - uNightFactor));
           vec3 col = mix(horizCol, uSkyZenith, pow(elev, mix(0.54, 0.72, uAerosol)));
 
-          // Golden-hour horizon glow + solar aureole
+          // Golden-hour horizon glow + physically sized crisp solar disc + Mie aureole
           float sunDot = max(dot(dir, uSunDir), 0.0);
           float sunVis = smoothstep(-0.08, 0.14, uSunDir.y);
-          float sunClear = 1.0 - smoothstep(0.28, 0.94, uCloudCover) * 0.88;
-          col += vec3(0.94, 0.36, 0.14) * pow(sunDot, 3.4) * uTwilight * (1.0 - elev * 0.62) * 0.74 * (0.28 + 0.72 * sunClear);
-          col += uSunColor * pow(sunDot, 5.0) * (0.16 + 0.14 * uAerosol) * sunVis * sunClear;
-          col += uSunColor * pow(sunDot, 22.0) * 0.24 * sunVis * sunClear;
-          col += uSunColor * pow(sunDot, 380.0) * 1.65 * smoothstep(-0.02, 0.08, uSunDir.y) * sunClear;
+          float sunClear = (1.0 - smoothstep(0.32, 0.92, uCloudCover) * 0.94) * (1.0 - smoothstep(0.20, 0.65, uStorminess) * 0.95);
+          // Rich warm sunset/sunrise horizon belt + broad Mie scatter
+          col += vec3(1.05, 0.36, 0.10) * pow(sunDot, 2.8) * uTwilight * (1.0 - elev * 0.58) * 1.05 * (0.25 + 0.75 * sunClear);
+          col += uSunColor * pow(sunDot, 5.5) * (0.20 + 0.16 * uAerosol) * sunVis * (0.25 + 0.75 * sunClear);
+          col += uSunColor * pow(sunDot, 32.0) * 0.38 * sunVis * sunClear;
+          col += uSunColor * pow(sunDot, 320.0) * 1.15 * smoothstep(-0.02, 0.08, uSunDir.y) * sunClear;
+          // Physically proportioned solar disc: small & dazzling high in sky (~0.6°), slightly enlarged by refraction & deep crimson-orange at sunset (~0.95°)
+          float lowSun = 1.0 - smoothstep(0.01, 0.20, uSunDir.y);
+          float sunEdgeOut = mix(0.99992, 0.99980, lowSun);
+          float sunEdgeIn  = mix(0.99996, 0.99989, lowSun);
+          float sunDisc = smoothstep(sunEdgeOut, sunEdgeIn, sunDot);
+          float sunDiscVis = smoothstep(-0.015, 0.030, uSunDir.y)
+            * (1.0 - smoothstep(0.48, 0.82, uCloudCover))
+            * (1.0 - smoothstep(0.15, 0.45, uStorminess));
+          vec3 sunCoreCol = mix(vec3(3.8, 0.75, 0.16), vec3(5.2, 4.8, 3.9), smoothstep(0.015, 0.22, uSunDir.y));
+          col += sunCoreCol * sunDisc * sunDiscVis;
 
           // Real astronomical Moon phase disc (terminator, lunar maria, earthshine & silver halo)
           float moonDot = max(dot(dir, uMoonDir), 0.0);
@@ -671,14 +682,15 @@ export class SkyAtmosphere {
               float t = tStart + ign * stepLen;
 
               vec2 windDrift = vec2(uTime * 0.0028, uTime * 0.0012);
-              float phase = mix(hgPhase(sunDot, 0.62), hgPhase(sunDot, -0.22), 0.30) * 3.8 + 0.55;
+              float silverPhase = hgPhase(sunDot, 0.80) * 2.4;
+              float phase = mix(hgPhase(sunDot, 0.62), hgPhase(sunDot, -0.22), 0.30) * 3.8 + 0.58 + silverPhase * (1.0 - uStorminess * 0.55);
               float altSpan = max(uCloudAltTop - uCloudAltBot, 500.0);
 
               // Sunlit top color vs cool flat-base ambient shadow color
-              vec3 sunLitCol = mix(vec3(1.00, 0.99, 0.98), vec3(0.30, 0.34, 0.42), uStorminess * 0.85);
-              sunLitCol = mix(sunLitCol, uSunColor * 1.15, (0.34 * sunVis + uTwilight * 0.78) * (1.0 - uStorminess * 0.55));
-              vec3 ambTopCol = mix(vec3(0.72, 0.80, 0.90), vec3(0.18, 0.22, 0.29), uStorminess * 0.85);
-              vec3 ambBotCol = mix(vec3(0.32, 0.39, 0.49), vec3(0.035, 0.048, 0.075), uStorminess * 0.95);
+              vec3 sunLitCol = mix(vec3(1.06, 1.04, 1.01), vec3(0.32, 0.36, 0.44), uStorminess * 0.82);
+              sunLitCol = mix(sunLitCol, uSunColor * 1.25, (0.38 * sunVis + uTwilight * 0.82) * (1.0 - uStorminess * 0.52));
+              vec3 ambTopCol = mix(vec3(0.76, 0.85, 0.96), vec3(0.18, 0.22, 0.29), uStorminess * 0.85);
+              vec3 ambBotCol = mix(vec3(0.30, 0.38, 0.50), vec3(0.032, 0.045, 0.072), uStorminess * 0.95);
               vec3 nightLitCol = vec3(0.14, 0.19, 0.28) + vec3(0.12, 0.15, 0.22) * pow(moonDot, 4.0);
               vec3 nightAmbCol = vec3(0.025, 0.038, 0.068);
 
@@ -734,6 +746,48 @@ export class SkyAtmosphere {
               float distAerial = smoothstep(0.012, 0.16, dir.y);
               cloudFinal = mix(horizCol, cloudFinal, 0.35 + 0.65 * distAerial);
               col = mix(col, cloudFinal, cloudAlpha);
+
+              // Volumetric Crepuscular Rays ("God Rays") slicing diagonally out from broken cloud gaps!
+              float rayWindow = smoothstep(0.08, 0.28, uLowCloud) * (1.0 - smoothstep(0.86, 0.99, uLowCloud));
+              if (rayWindow > 0.01 && sunVis > 0.02 && sunDot > 0.22 && uSunDir.y > 0.01) {
+                // Radial angle around the sun in the sky tangent plane for crisp individual light shafts
+                vec3 sRight = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir));
+                vec3 sUp = cross(uSunDir, sRight);
+                vec3 dOff = dir - uSunDir * dot(dir, uSunDir);
+                float rayAng = atan(dot(dOff, sUp), dot(dOff, sRight));
+
+                // 6-tap volumetric cloud-gap march from pixel toward sun + crisp angular beam modulation
+                float raySum = 0.0;
+                float rayWeight = 1.0;
+                for (int r = 1; r <= 6; r++) {
+                  float frac = float(r) / 7.0;
+                  vec3 rDir = normalize(mix(dir, uSunDir, frac * 0.86));
+                  if (rDir.y > 0.012) {
+                    float tBase = raySphereDist(rDir.y, uCloudAltBot + altSpan * 0.28);
+                    vec3 rPos = rDir * min(tBase, 26000.0);
+                    float rDens = evalCloudDensity(rPos, 0.28, windDrift);
+                    // High-contrast gap vs cloud-shadow shaft
+                    float gap = smoothstep(0.28, 0.02, rDens);
+                    raySum += gap * rayWeight;
+                  }
+                  rayWeight *= 0.84;
+                }
+                raySum /= 3.55;
+
+                // Fine crepuscular beam striations aligned radially to uSunDir (drifting slowly with clouds!)
+                float angDrift = uTime * 0.015;
+                float beams = fbm3(vec2(rayAng * 4.5 + angDrift, 1.3)) * 0.65
+                            + fbm3(vec2(rayAng * 10.5 - angDrift * 0.7, 3.7)) * 0.35;
+                float crispShafts = smoothstep(0.36, 0.76, beams);
+
+                // Radial falloff from sun cone, strongest streaming downward below the cloud deck!
+                float cone = pow(clamp((sunDot - 0.22) / 0.78, 0.0, 1.0), 1.35);
+                float belowCloudBoost = mix(1.25, 0.35, cloudAlpha);
+                float downwardBias = 0.65 + 0.55 * smoothstep(uSunDir.y + 0.08, uSunDir.y - 0.18, dir.y);
+                float shaftStr = (0.35 + 0.65 * raySum) * crispShafts * cone * rayWindow * sunVis * belowCloudBoost * downwardBias * (1.0 - uStorminess * 0.52) * (0.58 + 0.55 * uTwilight);
+                vec3 rayCol = mix(uSunColor, vec3(1.0, 0.92, 0.74), 0.38);
+                col += rayCol * shaftStr;
+              }
 
               // Heavy dark rain-curtain shafts (virga) hanging from Cumulonimbus base down to the sea
               if (uStorminess > 0.45) {
@@ -910,10 +964,10 @@ export class SkyAtmosphere {
   }
 
   private updateSceneEnvIntensity() {
-    const clearMod = (1.0 - 0.52 * this.cloudCoverValue) * (1.0 - 0.58 * this.storminess);
-    const twiDim = 1.0 - this.twilightFactor * 0.55;
+    const clearMod = (1.0 - 0.62 * this.cloudCoverValue) * (1.0 - 0.58 * this.storminess);
+    const twiDim = 1.0 - this.twilightFactor * 0.48;
     (this.scene as unknown as { environmentIntensity?: number }).environmentIntensity =
-      (0.04 + 0.26 * this.daylightFactor * twiDim) * clearMod;
+      (0.04 + 0.36 * this.daylightFactor * twiDim) * clearMod;
   }
 
   public setTimeOfDay(hours: number) {
@@ -1061,13 +1115,13 @@ export class SkyAtmosphere {
     this.nightFactor = night;
     this.twilightFactor = twilight;
 
-    // Sky horizon & zenith colors blending night -> crimson-orange twilight -> clear/overcast day
-    const dayClearHoriz = new THREE.Color(0x84a1bc);
-    const dayOverHoriz = new THREE.Color(0x52606c);
-    const dayClearZen = new THREE.Color(0x234c7a);
-    const dayOverZen = new THREE.Color(0x313e4a);
-    const twiHoriz = new THREE.Color(0xd25430);
-    const twiZen = new THREE.Color(0x233156);
+    // Sky horizon & zenith colors: crisp vibrant azure in clear sun -> moody slate under overcast -> crimson-gold twilight
+    const dayClearHoriz = new THREE.Color(0x9bd0ef);
+    const dayOverHoriz = new THREE.Color(0x4c5a67);
+    const dayClearZen = new THREE.Color(0x1654a0);
+    const dayOverZen = new THREE.Color(0x2d3a46);
+    const twiHoriz = new THREE.Color(0xe65c28);
+    const twiZen = new THREE.Color(0x1d2d58);
     const nightHoriz = new THREE.Color(0x0b1626);
     const nightZen = new THREE.Color(0x030712);
 
@@ -1093,10 +1147,10 @@ export class SkyAtmosphere {
     ).lerp(overcastSunCol, Math.min(1, smoothstep(0.45, 0.95, cc) * 0.65 + storm * 0.55));
     const moonCol = new THREE.Color(0xa6c4eb);
 
-    // Clear midday ~2.30, partly cloudy ~1.65, misty ~0.88, heavy storm ~0.22–0.32
-    const cloudAtten = (1.0 - 0.72 * Math.pow(cc, 1.15)) * (1.0 - 0.62 * storm);
+    // Strong dramatic contrast between dazzling clear sunshine (~3.45) and muted overcast (~0.55) / storm (~0.25)
+    const cloudAtten = (1.0 - 0.82 * Math.pow(cc, 1.05)) * (1.0 - 0.64 * storm);
     if (sunElevDeg >= -1.8) {
-      const sunStrength = (0.48 + 1.82 * smoothstep(-2.0, 24, sunElevDeg)) * cloudAtten;
+      const sunStrength = (0.62 + 2.85 * smoothstep(-2.0, 24, sunElevDeg)) * cloudAtten;
       this.sunColor.copy(sunCol);
       this.sunLight.color.copy(sunCol);
       this.sunLight.intensity = sunStrength;
@@ -1109,14 +1163,14 @@ export class SkyAtmosphere {
       this._lightDir.copy(this.moonDir);
     }
 
-    const hemiSkyDay = new THREE.Color(0x9ab6d0).lerp(new THREE.Color(0x52606e), cc).lerp(new THREE.Color(0x232d3b), storm * 0.85);
+    const hemiSkyDay = new THREE.Color(0xa6cef2).lerp(new THREE.Color(0x4f5d6b), cc).lerp(new THREE.Color(0x202a38), storm * 0.85);
     const hemiSkyNight = new THREE.Color(0x20324c);
-    this.hemiLight.color.copy(hemiSkyNight).lerp(hemiSkyDay, daylight).lerp(new THREE.Color(0xd26846), twilight * (1.0 - cc * 0.55) * (1.0 - storm * 0.6) * 0.55);
+    this.hemiLight.color.copy(hemiSkyNight).lerp(hemiSkyDay, daylight).lerp(new THREE.Color(0xe07040), twilight * (1.0 - cc * 0.55) * (1.0 - storm * 0.6) * 0.60);
     this.hemiLight.groundColor
       .copy(new THREE.Color(0x081018))
-      .lerp(new THREE.Color(0x101c24), daylight * (1.0 - storm * 0.55))
+      .lerp(new THREE.Color(0x162b38), daylight * (1.0 - cc * 0.45) * (1.0 - storm * 0.55))
       .lerp(new THREE.Color(0x281814), twilight * 0.45);
-    this.baseHemiIntensity = (0.12 + 0.34 * daylight * (1.0 - cc * 0.18)) * (1.0 - storm * 0.42);
+    this.baseHemiIntensity = (0.12 + 0.44 * daylight * (1.0 - cc * 0.28)) * (1.0 - storm * 0.45);
     this.hemiLight.intensity = this.baseHemiIntensity;
 
     this.fogDensity = this.basePresetFog * (0.78 + cc * 0.58) * this.skyFogMult * this.fogScale;

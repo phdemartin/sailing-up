@@ -118,8 +118,8 @@ export class CameraController {
       this.helmPitchOffset = THREE.MathUtils.clamp(this.helmPitchOffset - dy * 0.0035, -0.65, 1.05);
     } else {
       this.droneAzimuth -= dx * 0.0055;
-      // Allow dramatic low-angle upward shots ("contre-plongée") down to -48 deg while staying safely above waves!
-      this.droneElevation = THREE.MathUtils.clamp(this.droneElevation + dy * 0.0045, -0.84, 1.48);
+      // Allow dramatic upward sky-gazing ("contre-plongée") down to -66 deg while keeping drone safely above waves!
+      this.droneElevation = THREE.MathUtils.clamp(this.droneElevation + dy * 0.0045, -1.15, 1.48);
     }
   }
 
@@ -194,7 +194,9 @@ export class CameraController {
       Math.max(0.5, -groundHere)
     ).height;
     droneWorldPos.y = Math.max(droneWorldPos.y, Math.max(camWaveH + 0.90, s.yHeave + 1.15, groundHere + 2.5));
-    const droneWorldLook = new THREE.Vector3(s.x, s.yHeave + 3.2, s.z).add(this.dronePanOffset);
+    // When dragging below horizon (droneElevation < 0), tilt look target smoothly UP into the sky so the user can view clouds, sun & god rays!
+    const skyLookLift = this.droneElevation < 0 ? Math.tan(Math.min(1.05, -this.droneElevation)) * Math.max(this.droneDistance, 18) * 0.85 : 0;
+    const droneWorldLook = new THREE.Vector3(s.x, s.yHeave + 3.2 + skyLookLift, s.z).add(this.dronePanOffset);
 
     // 3. Rigidly lock camera to boat in HELM steady state (zero exponential follow jitter!)
     const t = this.blend * this.blend * (3 - 2 * this.blend);
