@@ -114,8 +114,9 @@ export class CameraController {
 
   public lookOrbit(dx: number, dy: number) {
     if (this.mode === 'HELM') {
-      this.helmYawOffset = THREE.MathUtils.clamp(this.helmYawOffset - dx * 0.004, -2.5, 2.5);
-      this.helmPitchOffset = THREE.MathUtils.clamp(this.helmPitchOffset - dy * 0.0035, -0.65, 1.05);
+      // Allow free continuous 360° look-around from the helm (press C or H to recenter forward)
+      this.helmYawOffset -= dx * 0.004;
+      this.helmPitchOffset = THREE.MathUtils.clamp(this.helmPitchOffset - dy * 0.0035, -0.65, 1.15);
     } else {
       this.droneAzimuth -= dx * 0.0055;
       // Allow dramatic upward sky-gazing ("contre-plongée") down to -66 deg while keeping drone safely above waves!

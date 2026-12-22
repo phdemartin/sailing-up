@@ -594,13 +594,14 @@ export class SkyAtmosphere {
           // Real astronomical Moon phase disc (terminator, lunar maria, earthshine & silver halo)
           float moonDot = max(dot(dir, uMoonDir), 0.0);
           float moonAng = acos(clamp(dot(dir, uMoonDir), -1.0, 1.0));
-          float moonRadius = 0.027;
-          float moonDiscMask = smoothstep(moonRadius * 1.08, moonRadius * 0.90, moonAng);
-          float moonClear = 1.0 - smoothstep(0.32, 0.95, uCloudCover) * 0.85;
+          float moonRadius = 0.0135;
+          float moonDiscMask = smoothstep(moonRadius * 1.08, moonRadius * 0.88, moonAng);
+          float moonClear = (1.0 - smoothstep(0.32, 0.90, uCloudCover) * 0.92) * (1.0 - smoothstep(0.18, 0.55, uStorminess) * 0.95);
+          float moonDiscVis = (1.0 - smoothstep(0.48, 0.84, uCloudCover)) * (1.0 - smoothstep(0.15, 0.45, uStorminess));
           // Atmospheric halo scales with real lunar illumination (0 at New Moon -> 1 at Full Moon)
-          col += vec3(0.42, 0.56, 0.78) * pow(moonDot, 16.0) * uNightFactor * (0.04 + 0.22 * uMoonIllum) * moonClear;
-          col += vec3(0.75, 0.84, 0.96) * pow(moonDot, 140.0) * uNightFactor * (0.04 + 0.28 * uMoonIllum) * moonClear;
-          if (moonDiscMask > 0.001 && uNightFactor > 0.01) {
+          col += vec3(0.42, 0.56, 0.78) * pow(moonDot, 22.0) * uNightFactor * (0.04 + 0.22 * uMoonIllum) * moonClear;
+          col += vec3(0.75, 0.84, 0.96) * pow(moonDot, 220.0) * uNightFactor * (0.04 + 0.28 * uMoonIllum) * moonClear;
+          if (moonDiscMask > 0.001 && uNightFactor > 0.01 && moonDiscVis > 0.01) {
             vec3 mRight = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir));
             vec3 mUp = cross(uMoonDir, mRight);
             vec3 dRel = dir - uMoonDir * dot(dir, uMoonDir);
@@ -615,7 +616,7 @@ export class SkyAtmosphere {
             vec3 litCol = vec3(0.95, 0.96, 1.00) * maria * 1.38;
             vec3 earthshineCol = vec3(0.10, 0.14, 0.22) * maria * (0.55 + 0.45 * (1.0 - uMoonIllum));
             vec3 moonSurf = mix(earthshineCol, litCol, lit);
-            col = mix(col, moonSurf, moonDiscMask * uNightFactor * (0.25 + 0.75 * moonClear));
+            col = mix(col, moonSurf, moonDiscMask * uNightFactor * moonDiscVis);
           }
 
           if (dir.y > 0.012) {
@@ -688,11 +689,11 @@ export class SkyAtmosphere {
               float phase = mix(hgPhase(sunDot, 0.62), hgPhase(sunDot, -0.22), 0.30) * 3.8 + 0.58 + silverPhase * (1.0 - uStorminess * 0.55);
               float altSpan = max(uCloudAltTop - uCloudAltBot, 500.0);
 
-              // Sunlit top color vs cool flat-base ambient shadow color
-              vec3 sunLitCol = mix(vec3(1.06, 1.04, 1.01), vec3(0.32, 0.36, 0.44), uStorminess * 0.82);
-              sunLitCol = mix(sunLitCol, uSunColor * 1.25, (0.38 * sunVis + uTwilight * 0.82) * (1.0 - uStorminess * 0.52));
+              // Sunlit crisp white upper domes vs deep cool slate-blue self-shadowed cloud bellies for true 3D volume!
+              vec3 sunLitCol = mix(vec3(1.12, 1.10, 1.06), vec3(0.32, 0.36, 0.44), uStorminess * 0.82);
+              sunLitCol = mix(sunLitCol, uSunColor * 1.28, (0.38 * sunVis + uTwilight * 0.82) * (1.0 - uStorminess * 0.52));
               vec3 ambTopCol = mix(vec3(0.76, 0.85, 0.96), vec3(0.18, 0.22, 0.29), uStorminess * 0.85);
-              vec3 ambBotCol = mix(vec3(0.30, 0.38, 0.50), vec3(0.032, 0.045, 0.072), uStorminess * 0.95);
+              vec3 ambBotCol = mix(vec3(0.14, 0.20, 0.30), vec3(0.024, 0.036, 0.058), uStorminess * 0.95);
               vec3 nightLitCol = vec3(0.14, 0.19, 0.28) + vec3(0.12, 0.15, 0.22) * pow(moonDot, 4.0);
               vec3 nightAmbCol = vec3(0.025, 0.038, 0.068);
 
@@ -716,14 +717,16 @@ export class SkyAtmosphere {
                   vec3 pSun2 = pos + uSunDir * sunStep2;
                   float h2 = (length(vec3(pSun2.x, pSun2.y + EARTH_R, pSun2.z)) - EARTH_R - uCloudAltBot) / altSpan;
 
-                  float sunOpt = evalCloudDensity(pSun1, h1, windDrift) * 0.55 + evalCloudDensity(pSun2, h2, windDrift) * 0.95;
-                  float beer = exp(-sunOpt * (1.85 + 1.35 * uStorminess));
-                  float powder = 1.0 - exp(-sunOpt * 2.4);
-                  float direct = mix(beer, beer * powder * 2.1, 0.34) * phase * sunVis;
+                  float sunOpt = evalCloudDensity(pSun1, h1, windDrift) * 0.62 + evalCloudDensity(pSun2, h2, windDrift) * 1.10;
+                  float beer = exp(-sunOpt * (2.60 + 1.45 * uStorminess));
+                  float powder = 1.0 - exp(-sunOpt * 2.6);
+                  // Strong height-based self-occlusion so cloud undersides sit in genuine shadow while tops shine bright white!
+                  float baseOcclusion = mix(0.24, 1.0, smoothstep(0.06, 0.66, h));
+                  float direct = mix(beer, beer * powder * 2.15, 0.36) * phase * sunVis * baseOcclusion;
 
-                  // Height-dependent ambient: flat cloud bottoms stay cool grey-blue / dark storm charcoal; tops shine crisp white!
-                  vec3 ambDay = mix(ambBotCol, ambTopCol, smoothstep(0.04, 0.72, h));
-                  vec3 dayScatter = ambDay * (0.58 - 0.20 * uStorminess) + sunLitCol * direct * (0.95 - 0.35 * uStorminess);
+                  // Height-dependent ambient: deep shaded cloud undersides vs bright sunlit crowns
+                  vec3 ambDay = mix(ambBotCol, ambTopCol, smoothstep(0.06, 0.74, h));
+                  vec3 dayScatter = ambDay * (0.50 - 0.18 * uStorminess) + sunLitCol * direct * (1.12 - 0.38 * uStorminess);
                   vec3 nightScatter = mix(nightAmbCol, nightLitCol, smoothstep(0.08, 0.80, h));
                   vec3 scatterCol = mix(nightScatter, dayScatter, 1.0 - uNightFactor);
 
@@ -899,7 +902,7 @@ export class SkyAtmosphere {
           vec3 dir = normalize(uCelestialMatrix * position);
           float elevMask = smoothstep(0.008, 0.095, dir.y);
           float moonAng = acos(clamp(dot(dir, uMoonDir), -1.0, 1.0));
-          float moonOcc = smoothstep(0.025, 0.032, moonAng);
+          float moonOcc = smoothstep(0.0125, 0.016, moonAng);
           float cloudFade = (1.0 - smoothstep(0.26, 0.92, uCloudCover) * 0.93) * (1.0 - uStorminess * 0.88);
           // Atmospheric scintillation (stronger near the horizon)
           float scintAmt = mix(0.24, 0.08, smoothstep(0.05, 0.45, dir.y));

@@ -1615,14 +1615,15 @@ export class OceanMesh {
           vec3 dayFoamLight = (overheadSky * 0.56 + softSunTint * 0.62 * sunLitMask) * sunHeightBright * overcastDim;
           float middayWhite = smoothstep(0.18, 0.42, uSunDir.y) * (1.0 - uCloudCover * 0.65) * (1.0 - sunWaterShadow * 0.78) * (0.25 + 0.75 * waveFaceSun);
           dayFoamLight = mix(dayFoamLight, vec3(0.94) * overcastDim, middayWhite * 0.40);
-          // Subtle midnight-blue/silver wake at night + warm stern-lantern halo illuminating the nearby wake
+          // Subtle midnight-blue/silver wake at night + silky radial Gaussian stern-lantern halo wrapping softly around the aft quarters
           float nightAmt = 1.0 - smoothstep(0.0, 0.42, uDaylight);
           float sternGlow = 0.0;
-          if (nightAmt > 0.02 && bFwd < -5.8 && bFwd > -22.0 && bSide < 7.5) {
-            float dStern = length(vec2((bFwd + 7.2) * 0.58, bSide * 0.75));
-            sternGlow = exp(-dStern * 0.42) * smoothstep(-5.8, -7.0, bFwd) * nightAmt;
+          if (nightAmt > 0.02 && bFwd < -2.2 && bFwd > -26.0 && bSide < 13.0) {
+            float dStern = length(vec2((bFwd + 7.5) * 0.30, bSide * 0.36));
+            float aftWrap = smoothstep(-2.4, -7.2, bFwd);
+            sternGlow = exp(-dStern * dStern * 1.05) * aftWrap * nightAmt;
           }
-          vec3 sternLanternCol = vec3(0.95, 0.54, 0.18) * sternGlow * (0.48 + 0.52 * waveSlopeLight);
+          vec3 sternLanternCol = vec3(0.95, 0.54, 0.18) * sternGlow * (0.45 + 0.55 * waveSlopeLight);
           vec3 nightFoamLight = (uSkyZenith * 0.42 + uSkyHorizon * 0.20 + uSunColor * 0.045 * (1.0 - sunWaterShadow * 0.80) * (0.25 + 0.75 * waveFaceSun)) + sternLanternCol * 0.65;
           foamColor *= mix(nightFoamLight, dayFoamLight, smoothstep(0.0, 0.42, uDaylight));
           // Also cast a soft warm reflection of the stern lanterns onto the dark night water ripples right behind the transom!
