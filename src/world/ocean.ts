@@ -1596,12 +1596,16 @@ export class OceanMesh {
           float dayOrMoon = max(sunVis * sunAboveHoriz, (1.0 - uDaylight) * 0.42);
           color += glitterCol * (ggxCore + ggxPath + ggxSheen) * (0.28 + 0.72 * specFresnel) * glitterVis * dayOrMoon;
 
-          // Composite luminous crisp white sea foam & white horses with high contrast against deep navy sea
+          // Composite luminous crisp white sea foam & white horses tinted accurately by sky & sun (warm amber at sunset, never glowing white!)
           vec3 foamColor = mix(vec3(0.84, 0.90, 0.94), vec3(1.0, 1.0, 1.0), clamp(foamCore + crestLip * 0.55, 0.0, 1.0));
-          float foamShade = clamp(0.95 + foamRelief * 0.55 + (waveSlopeLight - 0.5) * 0.22, 0.78, 1.16);
+          float foamShade = clamp(0.92 + foamRelief * 0.50 + (waveSlopeLight - 0.5) * 0.24, 0.72, 1.14);
           foamColor *= foamShade;
-          vec3 nightFoamLight = uSkyHorizon * 0.45 + uSunColor * 0.12 + vec3(0.025, 0.038, 0.055);
-          vec3 dayFoamLight = mix(uSkyHorizon * 0.62 + uSunColor * 0.34 * sunClear + vec3(0.24), vec3(0.92 * overcastDim), 0.32);
+          vec3 nightFoamLight = uSkyHorizon * 0.45 + uSunColor * 0.12 + vec3(0.020, 0.030, 0.046);
+          float sunHeightBright = mix(0.54, 1.0, smoothstep(0.01, 0.28, uSunDir.y));
+          vec3 dayFoamLight = (uSkyHorizon * 0.62 + uSunColor * 0.44 * sunClear * (0.35 + 0.65 * sunAboveHoriz)) * sunHeightBright * overcastDim;
+          // At bright midday keep crisp white foam, while at sunset/dusk strictly preserve warm golden-rose ambient tint
+          float middayWhite = smoothstep(0.18, 0.42, uSunDir.y) * (1.0 - uCloudCover * 0.65);
+          dayFoamLight = mix(dayFoamLight, vec3(0.95) * overcastDim, middayWhite * 0.36);
           foamColor *= mix(nightFoamLight * 0.55, dayFoamLight, smoothstep(0.0, 0.42, uDaylight));
           foamColor *= mix(1.0, 0.82, sunWaterShadow * 0.75);
           color = mix(color, foamColor, totalFoam * mix(0.72, 0.96, smoothstep(0.0, 0.36, uDaylight)));

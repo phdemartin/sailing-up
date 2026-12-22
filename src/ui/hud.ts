@@ -495,11 +495,11 @@ export class NauticalHud {
               </label>
               <label class="slider-row">
                 <span><span class="lbl-time-day">Heure du jour</span> <strong class="time-day-val">14h00</strong></span>
-                <input type="range" class="inp-time-of-day" min="0" max="24" step="0.25" value="14"/>
+                <input type="range" class="inp-time-of-day" min="0" max="24" step="0.05" value="14"/>
               </label>
               <label class="slider-row">
                 <span><span class="lbl-clouds">Nuages</span> <strong class="clouds-val">36%</strong></span>
-                <input type="range" class="inp-clouds" min="0" max="100" step="5" value="36"/>
+                <input type="range" class="inp-clouds" min="0" max="100" step="1" value="36"/>
               </label>
               <div class="sky-preset-row" role="group" aria-label="Ciel">
                 ${(Object.values(SKY_CLOUD_PRESETS)).map(
@@ -3038,6 +3038,7 @@ export class NauticalHud {
 
     // Keep all HUD sliders, checkboxes & buttons strictly mouse/touch-driven so keyboard sailing
     // controls (Arrow keys, Space, S, P, etc.) never accidentally move Wind Speed / Time / Volume sliders.
+    // Also support smooth mouse-wheel fine-tuning on every HUD slider (and its label row)!
     this.root.querySelectorAll<HTMLInputElement>('input[type="range"]').forEach((slider) => {
       slider.tabIndex = -1;
       slider.addEventListener('keydown', (e) => {
@@ -3047,6 +3048,34 @@ export class NauticalHud {
       slider.addEventListener('pointerup', () => slider.blur());
       slider.addEventListener('mouseup', () => slider.blur());
       slider.addEventListener('change', () => slider.blur());
+
+      const wheelTarget: HTMLElement = slider.closest('.slider-row, .volume-row, .motor-throttle-wrap') ?? slider;
+      wheelTarget.addEventListener(
+        'wheel',
+        (e: WheelEvent) => {
+          if (slider.disabled) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const dir = e.deltaY < 0 ? 1 : -1;
+          const min = parseFloat(slider.min || '0');
+          const max = parseFloat(slider.max || '100');
+          const fineStep = slider.classList.contains('inp-time-of-day')
+            ? 1 / 12 // 5 minutes per notch for ultra-precise sunset/sunrise framing!
+            : slider.classList.contains('inp-wind-spd')
+              ? 1
+              : slider.classList.contains('inp-clouds')
+                ? 1
+                : slider.classList.contains('inp-volume')
+                  ? 2
+                  : parseFloat(slider.step || '1') || 1;
+          const cur = parseFloat(slider.value || '0');
+          const next = Math.max(min, Math.min(max, cur + dir * fineStep));
+          const decimals = fineStep < 1 ? 4 : 0;
+          slider.value = decimals ? next.toFixed(decimals) : String(Math.round(next));
+          slider.dispatchEvent(new Event('input', { bubbles: true }));
+        },
+        { passive: false }
+      );
     });
     this.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((chk) => {
       chk.tabIndex = -1;
