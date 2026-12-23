@@ -32,6 +32,7 @@ import {
 } from './net/multiplayer';
 import { SailingPhysics, SavedSession, SimInput } from './physics/sailingPhysics';
 import { CameraController } from './camera/cameraController';
+import { GamepadController, getGamepadLabels } from './input/gamepad';
 import { SoundEngine } from './audio/soundEngine';
 import { NauticalHud, StartSelection } from './ui/hud';
 import {
@@ -995,6 +996,22 @@ async function bootstrap() {
     }
   };
 
+  const gamepad = new GamepadController({
+    onConnectionChange: (connected, family, id) => {
+      hud?.setGamepadUiState(gamepad.inputMode, family, connected, id);
+      const lbl = getGamepadLabels(family);
+      physics.showToast(
+        connected
+          ? `🎮 ${tr('Manette connectée', 'Controller connected')} (${lbl.familyLabel})`
+          : `🎮 ${tr('Manette déconnectée', 'Controller disconnected')}`,
+        2.8
+      );
+    },
+    onInputModeChange: (mode, family) => {
+      hud?.setGamepadUiState(mode, family, gamepad.connected, gamepad.controllerId);
+    },
+  });
+
   hud = new NauticalHud(
     appEl,
     savedSession,
@@ -1283,6 +1300,9 @@ async function bootstrap() {
     onRegattaToggleLabels: (show) => {
       regatta.setShowLongRangeLabels(show);
     },
+    getGamepadSettings: () => gamepad.settings,
+    onUpdateGamepadSettings: (patch) => gamepad.updateSettings(patch),
+    onTestGamepadRumble: () => gamepad.rumble(0.75, 0.5, 220),
   },
   activeBoatId
   );
@@ -1418,6 +1438,9 @@ async function bootstrap() {
   canvas.addEventListener('mousedown', (e) => {
     audio.unlock();
     if (e.button === 0) {
+      if (!(e.target as HTMLElement | null)?.closest?.('.gp-virtual-pad')) {
+        gamepad.notifyKeyboardOrMouseActivity();
+      }
       leftMouseDown = true;
       leftDownOnCanvas = true;
       leftDownX = e.clientX;
@@ -1438,7 +1461,8 @@ async function bootstrap() {
         Math.hypot(e.clientX - leftDownX, e.clientY - leftDownY) < 6 &&
         !hud.welcomeOpen &&
         !hud.chartOpen &&
-        !hud.multiOpen;
+        !hud.multiOpen &&
+        !hud.gamepadOpen;
       leftMouseDown = false;
       leftDownOnCanvas = false;
       if (wasShortClick && boat.supportsIndividualSails()) {
@@ -1468,7 +1492,7 @@ async function bootstrap() {
   });
 
   window.addEventListener('mousemove', (e) => {
-    if (hud.welcomeOpen || hud.chartOpen || hud.multiOpen) {
+    if (hud.welcomeOpen || hud.chartOpen || hud.multiOpen || hud.gamepadOpen) {
       hideSailHover();
       return;
     }
@@ -1485,7 +1509,7 @@ async function bootstrap() {
       } else {
         camCtrl.lookOrbit(dx, dy);
       }
-    } else if (!paused && performance.now() > chartSteerGraceUntil && !(e.target as HTMLElement | null)?.closest?.('.glass, button, input, .welcome-overlay, .chart-modal, .multi-modal')) {
+    } else if (!paused && performance.now() > chartSteerGraceUntil && !(e.target as HTMLElement | null)?.closest?.('.glass, button, input, .welcome-overlay, .chart-modal, .multi-modal, .gp-virtual-pad')) {
       pendingSteerNormX = THREE.MathUtils.clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
       const nowMs = performance.now();
       if (boat.supportsIndividualSails() && nowMs - lastHoverCheckMs > 45) {
@@ -1638,6 +1662,7 @@ async function bootstrap() {
     }
 
     audio.unlock();
+    gamepad.notifyKeyboardOrMouseActivity();
     const code = e.code;
     const ctrl = e.ctrlKey || e.metaKey;
     isCtrlHeld = ctrl;
@@ -1656,7 +1681,9 @@ async function bootstrap() {
     keys.add(code);
 
     if (code === 'Escape') {
-      if (hud.multiOpen) {
+      if (hud.gamepadOpen) {
+        hud.closeGamepadModal();
+      } else if (hud.multiOpen) {
         hud.toggleMultiplayer(false);
       } else if (hud.chartOpen) {
         hud.toggleChart(false);
@@ -1750,12 +1777,90 @@ async function bootstrap() {
     const activeDt = paused || hud.welcomeOpen || (hud.chartOpen && !multiplayer.isInRoom()) ? 0 : rawDt;
     simTime += activeDt;
 
-    const modalBlocksKeys = hud.welcomeOpen || hud.chartOpen || hud.multiOpen;
+    const gp = gamepad.poll(rawDt);
+
+    // Gamepad edge actions (menu / welcome / modals / sailing toggles)
+    if (gp.pressMenu) {
+      if (hud.gamepadOpen) {
+        hud.closeGamepadModal();
+      } else if (hud.multiOpen) {
+        hud.toggleMultiplayer(false);
+      } else if (hud.chartOpen) {
+        hud.toggleChart(false);
+      } else if (!hud.welcomeOpen) {
+        hud.openMenu();
+        setPaused(true);
+      } else if (hud.canResume()) {
+        hud.resumeFromMenu();
+      }
+    } else if (hud.welcomeOpen && gp.pressConfirm) {
+      audio.unlock();
+      hud.triggerStartOrResume();
+    } else if (gp.pressBack && (hud.gamepadOpen || hud.chartOpen || hud.multiOpen)) {
+      if (hud.gamepadOpen) hud.closeGamepadModal();
+      else if (hud.chartOpen) hud.toggleChart(false);
+      else if (hud.multiOpen) hud.toggleMultiplayer(false);
+    } else if (!hud.welcomeOpen && !hud.gamepadOpen) {
+      if (gp.pressChart) {
+        hud.toggleChart();
+      } else if (!hud.chartOpen && !hud.multiOpen) {
+        if (gp.pressViewMode) {
+          const m = camCtrl.toggleMode();
+          physics.showToast(
+            m === 'HELM'
+              ? tr('Vue : À la barre', 'View: At the Helm')
+              : tr('Vue : Drone (Overlook)', 'View: Overlook Camera')
+          );
+        }
+        if (gp.pressAnchor) {
+          audio.unlock();
+          const st = physics.state.anchorState;
+          if (st === 'STOWED' || st === 'RAISING') physics.dropAnchor();
+          else physics.raiseAnchor();
+          gamepad.rumble(0.45, 0.25, 130);
+        }
+        if (gp.pressAutopilot) {
+          physics.toggleAutopilot();
+        }
+        if (gp.pressSpinnaker) {
+          physics.toggleSpinnaker();
+        }
+        if (gp.pressEngineFwd) {
+          audio.unlock();
+          physics.toggleMotor();
+        }
+        if (gp.pressEngineRev) {
+          audio.unlock();
+          physics.toggleReverseMotor();
+        }
+        if (gp.pressCenterTiller) {
+          physics.state.tillerTarget = 0;
+          physics.showToast(tr('Barre franche centrée', 'Tiller centered'));
+        }
+        if (gp.pressResetCamera) {
+          camCtrl.resetHelmLook();
+          camCtrl.resetDronePan();
+        }
+      }
+    }
+
+    const modalBlocksKeys = hud.welcomeOpen || hud.chartOpen || hud.multiOpen || hud.gamepadOpen;
     const keySheetDir = modalBlocksKeys ? 0 : (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
     const keyHoistDir = modalBlocksKeys ? 0 : (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
-    const sheetDir = Math.max(-1, Math.min(1, keySheetDir + hud.touchSheetDir));
-    const hoistDir = Math.max(-1, Math.min(1, keyHoistDir + hud.touchHoistDir));
-    const steerKeyDir = modalBlocksKeys ? 0 : (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+    const sheetDir = Math.max(-1, Math.min(1, keySheetDir + hud.touchSheetDir + (modalBlocksKeys ? 0 : gp.sheetAxis)));
+    const hoistDir = Math.max(-1, Math.min(1, keyHoistDir + hud.touchHoistDir + (modalBlocksKeys ? 0 : gp.hoistDir)));
+    const steerKeyDir = modalBlocksKeys
+      ? 0
+      : Math.max(-1, Math.min(1, (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0) + gp.steerAxis));
+
+    if (!modalBlocksKeys) {
+      if (Math.abs(gp.camDx) > 0.001 || Math.abs(gp.camDy) > 0.001) {
+        camCtrl.lookOrbit(gp.camDx, gp.camDy);
+      }
+      if (Math.abs(gp.zoomAxis) > 0.01) {
+        camCtrl.zoom(gp.zoomAxis * rawDt * 3.5);
+      }
+    }
 
     if (keys.has('KeyZ')) {
       camCtrl.zoom((isCtrlHeld ? -1 : 1) * rawDt * 3.5);
@@ -1803,6 +1908,9 @@ async function bootstrap() {
 
     if (s.groundingWarning > 1.3 && prevGroundWarn <= 1.3) {
       audio.playGroundingThud();
+      gamepad.rumble(0.9, 0.55, 260);
+    } else if (s.waveImpact > 0.72) {
+      gamepad.rumble(Math.min(0.65, s.waveImpact * 0.55), 0.3, 110);
     }
     prevGroundWarn = s.groundingWarning;
 

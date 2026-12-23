@@ -1,5 +1,7 @@
 import { CameraMode } from '../camera/cameraController';
 import { TutorialModal } from './tutorialModal';
+import { GamepadModal } from './gamepadModal';
+import { GamepadFamily, GamepadSettings, InputMode, getGamepadLabels } from '../input/gamepad';
 import { SailingState, SavedSession } from '../physics/sailingPhysics';
 import { BoatId, getBoatSpec } from '../boat/boatCatalog';
 import { ChartRemoteBoat } from '../boat/remoteFleet';
@@ -77,6 +79,9 @@ export interface HudCallbacks {
   onRegattaStop?: () => void;
   onRegattaGoToStart?: () => void;
   onRegattaToggleLabels?: (show: boolean) => void;
+  getGamepadSettings?: () => GamepadSettings;
+  onUpdateGamepadSettings?: (patch: Partial<GamepadSettings>) => void;
+  onTestGamepadRumble?: () => void;
 }
 
 function formatTimeWithPeriod(hours: number): string {
@@ -120,7 +125,11 @@ export class NauticalHud {
   private readonly welcomeEl: HTMLElement;
   private readonly pauseBadgeEl: HTMLElement;
   private readonly tutorialModal: TutorialModal;
+  private readonly gamepadModal: GamepadModal;
+  private readonly btnGamepadHud: HTMLButtonElement;
   private readonly btnTutorialHud: HTMLButtonElement;
+  private inputMode: InputMode = 'kbm';
+  private gamepadFamily: GamepadFamily = 'xbox';
   private readonly btnWcTutorial: HTMLButtonElement;
   private readonly btnStartEl: HTMLButtonElement;
   private readonly btnApplySpotEl: HTMLButtonElement;
@@ -471,6 +480,7 @@ export class NauticalHud {
                 <button class="icon-btn btn-mute" title="Audio">🔊</button>
                 <button type="button" class="icon-btn btn-fullscreen" title="Plein écran">⛶</button>
                 <button type="button" class="icon-btn btn-hud-hide" title="Masquer le HUD (I)">👁</button>
+                <button type="button" class="icon-btn btn-gamepad-hud" title="Controller">🎮</button>
                 <button type="button" class="icon-btn btn-tutorial-hud" title="Tutorial">?</button>
                 <button class="icon-btn btn-help"></button>
                 <button class="icon-btn btn-collapse">▾</button>
@@ -799,6 +809,7 @@ export class NauticalHud {
                 </div>
                 <button type="button" class="wc-top-btn wc-top-btn-accent btn-wc-tutorial"></button>
                 <button type="button" class="wc-top-btn wc-top-btn-accent btn-wc-controls" aria-expanded="false"></button>
+                <button type="button" class="wc-top-btn wc-top-btn-accent btn-wc-gamepad"></button>
                 <button type="button" class="wc-top-btn btn-wc-settings" aria-expanded="false"></button>
                 <button type="button" class="wc-top-btn btn-welcome-multi"></button>
                 <button type="button" class="wc-top-btn btn-welcome-support"></button>
@@ -1018,6 +1029,20 @@ export class NauticalHud {
     this.pauseBadgeEl = this.root.querySelector('.pause-banner')!;
     this.btnStartEl = this.welcomeEl.querySelector('.btn-start')!;
     this.tutorialModal = new TutorialModal(this.root);
+    this.gamepadModal = new GamepadModal(this.root, {
+      getSettings: () =>
+        this.cb.getGamepadSettings?.() ?? {
+          deadzone: 0.14,
+          cameraSensitivity: 1.0,
+          invertSteer: false,
+          rumbleEnabled: true,
+        },
+      onUpdateSettings: (patch) => this.cb.onUpdateGamepadSettings?.(patch),
+      onTestRumble: () => this.cb.onTestGamepadRumble?.(),
+    });
+    this.btnGamepadHud = this.root.querySelector('.btn-gamepad-hud')!;
+    this.btnGamepadHud.addEventListener('click', () => this.gamepadModal.toggle());
+    this.welcomeEl.querySelector('.btn-wc-gamepad')?.addEventListener('click', () => this.gamepadModal.open());
     this.btnTutorialHud = this.root.querySelector('.btn-tutorial-hud')!;
     this.btnWcTutorial = this.welcomeEl.querySelector('.btn-wc-tutorial')!;
     this.btnTutorialHud.addEventListener('click', () => this.tutorialModal.open(true));
@@ -1435,26 +1460,8 @@ export class NauticalHud {
     this.btnTouchAp.title = tr('Pilote automatique', 'Autopilot');
     this.root.querySelector<HTMLButtonElement>('.btn-touch-center')!.title = tr('Centrer la barre', 'Center tiller');
 
-    // Bottom controls legend
-    this.setChildPairs(
-      this.root.querySelector('.controls-legend')!,
-      [
-        { strong: tr('Souris G/D', 'Mouse L/R'), text: tr('Barrer', 'Steer') },
-        { strong: tr('Clic G/D', 'Drag'), text: tr('Regarder', 'Look around') },
-        { strong: '← / →', text: tr('Border / Choquer', 'Sheet In / Ease') },
-        { strong: '↑ / ↓', text: tr('Hisser / Affaler', 'Hoist / Lower') },
-        { strong: 'S', text: 'Spinnaker' },
-        { strong: tr('Espace', 'Space'), text: tr('Pause', 'Pause') },
-        { strong: 'O', text: tr('Drone / Barre', 'Drone / Helm') },
-        { strong: tr('Molette / Z', 'Wheel / Z'), text: 'Zoom' },
-        { strong: 'A / Ctrl+A', text: tr('Ancre / Ponton', 'Anchor / Cast off') },
-        { strong: 'M / Shift+M', text: tr('Moteur Av / Ar', 'Engine Fwd / Rev') },
-        { strong: 'P', text: tr('Pilote auto', 'Autopilot') },
-        { strong: 'N', text: tr('Carte', 'Chart') },
-        { strong: tr('Échap', 'Esc'), text: 'Menu' },
-      ],
-      'span'
-    );
+    // Bottom controls legend (auto-switches between Keyboard/Mouse and Gamepad)
+    this.refreshControlsLegend();
 
     const activeSpec = getBoatSpec(this.selectedBoatId);
 
@@ -1560,6 +1567,10 @@ export class NauticalHud {
     this.btnTutorialHud.title =
       langNow === 'fr' ? 'Tutoriel illustré' : langNow === 'es' ? 'Tutorial ilustrado' : 'Illustrated Tutorial';
     this.tutorialModal.refreshLang();
+    this.gamepadModal.refreshLang();
+    this.btnGamepadHud.title = tr('Contrôles Manette', 'Controller Controls');
+    const btnWcGp = this.welcomeEl.querySelector<HTMLButtonElement>('.btn-wc-gamepad');
+    if (btnWcGp) btnWcGp.textContent = tr('🎮 Manette', '🎮 Controller');
     const btnWcSettings = this.welcomeEl.querySelector<HTMLButtonElement>('.btn-wc-settings');
     if (btnWcSettings) btnWcSettings.textContent = tr('⚙ Réglages', '⚙ Settings');
     const btnWcHint = this.welcomeEl.querySelector<HTMLButtonElement>('.btn-wc-controls-hint');
@@ -5721,5 +5732,77 @@ export class NauticalHud {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+  }
+
+  public get gamepadOpen(): boolean {
+    return this.gamepadModal.isOpen;
+  }
+
+  public closeGamepadModal() {
+    this.gamepadModal.close();
+  }
+
+  public triggerStartOrResume() {
+    if (this.welcomeOpen) {
+      this.btnStartEl.click();
+    }
+  }
+
+  public setGamepadUiState(mode: InputMode, family: GamepadFamily, connected: boolean, id: string) {
+    this.gamepadModal.setStatus(connected, family, id);
+    this.btnGamepadHud.style.borderColor = connected ? 'rgba(126, 242, 169, 0.72)' : '';
+    this.btnGamepadHud.style.color = connected ? '#7ef2a9' : '';
+    if (this.inputMode !== mode || this.gamepadFamily !== family) {
+      this.inputMode = mode;
+      this.gamepadFamily = family;
+      this.refreshControlsLegend();
+    }
+  }
+
+  private refreshControlsLegend() {
+    const legend = this.root.querySelector('.controls-legend');
+    if (!legend) return;
+    if (this.inputMode === 'gamepad') {
+      const g = getGamepadLabels(this.gamepadFamily);
+      this.setChildPairs(
+        legend,
+        [
+          { strong: g.ls, text: tr('Barrer', 'Steer') },
+          { strong: g.rs, text: tr('Regarder', 'Look around') },
+          { strong: `${g.lt}/${g.rt}`, text: tr('Choquer / Border', 'Ease / Sheet') },
+          { strong: `${g.dpad} ↑/↓`, text: tr('Hisser / Affaler', 'Hoist / Lower') },
+          { strong: g.x, text: 'Spinnaker' },
+          { strong: g.y, text: tr('Drone / Barre', 'Drone / Helm') },
+          { strong: `${g.dpad} ←/→`, text: 'Zoom' },
+          { strong: g.a, text: tr('Ancre / Ponton', 'Anchor / Cast off') },
+          { strong: `${g.lb}/${g.rb}`, text: tr('Moteur Ar / Av', 'Engine Rev / Fwd') },
+          { strong: g.b, text: tr('Pilote auto', 'Autopilot') },
+          { strong: g.view, text: tr('Carte', 'Chart') },
+          { strong: g.menu, text: 'Menu' },
+        ],
+        'span'
+      );
+      return;
+    }
+
+    this.setChildPairs(
+      legend,
+      [
+        { strong: tr('Souris G/D', 'Mouse L/R'), text: tr('Barrer', 'Steer') },
+        { strong: tr('Clic G/D', 'Drag'), text: tr('Regarder', 'Look around') },
+        { strong: '← / →', text: tr('Border / Choquer', 'Sheet In / Ease') },
+        { strong: '↑ / ↓', text: tr('Hisser / Affaler', 'Hoist / Lower') },
+        { strong: 'S', text: 'Spinnaker' },
+        { strong: tr('Espace', 'Space'), text: tr('Pause', 'Pause') },
+        { strong: 'O', text: tr('Drone / Barre', 'Drone / Helm') },
+        { strong: tr('Molette / Z', 'Wheel / Z'), text: 'Zoom' },
+        { strong: 'A / Ctrl+A', text: tr('Ancre / Ponton', 'Anchor / Cast off') },
+        { strong: 'M / Shift+M', text: tr('Moteur Av / Ar', 'Engine Fwd / Rev') },
+        { strong: 'P', text: tr('Pilote auto', 'Autopilot') },
+        { strong: 'N', text: tr('Carte', 'Chart') },
+        { strong: tr('Échap', 'Esc'), text: 'Menu' },
+      ],
+      'span'
+    );
   }
 }
