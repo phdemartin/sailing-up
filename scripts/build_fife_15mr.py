@@ -192,13 +192,13 @@ def make_fife_transom_nameplate(text: str, tex_name: str, bg_rgb: tuple[float, f
     name_rgb[:, :, 1] = np.clip(bg_rgb[1] + ngrain * 0.6, 0.02, 0.55)
     name_rgb[:, :, 2] = np.clip(bg_rgb[2] + ngrain * 0.4, 0.02, 0.45)
 
-    # Center text cleanly across the narrow counter transom
+    # Center text cleanly on the upper visible face of the narrow counter transom (right below the gold cove stripe!)
     n_chars = len(text)
-    scale_x = 3 if n_chars > 9 else 4
-    scale_y = 6
-    total_w = n_chars * 6 * scale_x
-    start_x = max(24, (nw - total_w) // 2)
-    start_y = (nh - 7 * scale_y) // 2
+    scale_x = 3 if n_chars > 9 else 5 if n_chars <= 6 else 4
+    scale_y = 8
+    total_w = max(1, (n_chars * 6 - 1) * scale_x)
+    start_x = max(18, (nw - total_w) // 2)
+    start_y = nh - 7 * scale_y - 44
     for ci, ch in enumerate(text.upper()):
         g = FIFE_GLYPHS.get(ch, FIFE_GLYPHS[" "])
         for row_i, row in enumerate(g):
@@ -207,11 +207,11 @@ def make_fife_transom_nameplate(text: str, tex_name: str, bg_rgb: tuple[float, f
                 if bit == "1":
                     px0 = start_x + (ci * 6 + col_i) * scale_x
                     if 0 <= px0 and px0 + scale_x < nw:
-                        name_rgb[py0 : py0 + scale_y, px0 : px0 + scale_x, 0] = 0.96
-                        name_rgb[py0 : py0 + scale_y, px0 : px0 + scale_x, 1] = 0.82
-                        name_rgb[py0 : py0 + scale_y, px0 : px0 + scale_x, 2] = 0.30
+                        name_rgb[py0 : py0 + scale_y, px0 : px0 + scale_x, 0] = 0.99
+                        name_rgb[py0 : py0 + scale_y, px0 : px0 + scale_x, 1] = 0.86
+                        name_rgb[py0 : py0 + scale_y, px0 : px0 + scale_x, 2] = 0.34
 
-    name_rgb[nh - 26 : nh - 20, 24 : nw - 24] = [0.94, 0.79, 0.28]
+    name_rgb[nh - 26 : nh - 20, 24 : nw - 24] = [0.96, 0.82, 0.30]
     return th.make_image_from_array(tex_name, name_rgb)
 
 

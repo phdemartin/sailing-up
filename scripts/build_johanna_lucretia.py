@@ -450,15 +450,15 @@ def build_jl_hull(mats, stern_style: str = "counter"):
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         nb.data.materials.append(mats["transom_name"])
 
-    # Stern nameplate flush on the raked transom / counter
+    # Stern nameplate flush on the raked transom / counter (right-side up, matching aft-rake slope!)
     nz = jl_sheer_z(JL_Y_MIN) + 0.10
-    ny_plate = JL_Y_MIN + stern_y_shift(JL_Y_MIN, nz) + (aft_bulge - 0.025)
+    ny_plate = JL_Y_MIN + stern_y_shift(JL_Y_MIN, nz) + (aft_bulge - 0.042)
     rake_ang = math.atan(stern_rake_slope)
     bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, ny_plate, nz))
     sb = bpy.context.active_object
     sb.name = "JLSternNameplate"
-    sb.scale = (1.28 if stern_style == "transom" else 0.96, 0.23, 1.0)
-    sb.rotation_euler = (-math.pi * 0.5 + rake_ang, 0.0, math.pi)
+    sb.scale = (1.26 if stern_style == "transom" else 0.96, 0.23, 1.0)
+    sb.rotation_euler = (math.pi * 0.5 + rake_ang, 0.0, 0.0)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     sb.data.materials.append(mats["transom_name"])
 

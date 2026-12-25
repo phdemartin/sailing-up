@@ -58,8 +58,11 @@ def make_transom_nameplate(text: str, tex_name: str, bg_rgb=(0.38, 0.14, 0.06)) 
     name_rgb[:, :, 1] = np.clip(bg_rgb[1] + ngrain * 0.5, 0.02, 0.45)
     name_rgb[:, :, 2] = np.clip(bg_rgb[2] + ngrain * 0.25, 0.02, 0.35)
 
-    scale_x, scale_y = 4, 6
-    start_x = 30
+    n_chars = len(text)
+    scale_x = 4 if n_chars <= 12 else 3
+    scale_y = 6
+    total_w = max(1, (n_chars * 6 - 1) * scale_x)
+    start_x = max(16, (nw - total_w) // 2)
     start_y = nh - 7 * scale_y - 36
     for ci, ch in enumerate(text.upper()):
         g = GLYPHS.get(ch, GLYPHS[" "])

@@ -428,7 +428,8 @@ export class OceanMesh {
             float sideS = side / max(1.0, uBoatScale.y);
             float dispScale = pow(max(1.0, uBoatScale.y), 0.55);
 
-            if (froudeE > 0.004 && fwdS > -10.8 && fwdS < 10.2) {
+            if (froudeE > 0.004 && fwdS > -15.0 && fwdS < 11.5) {
+              float hullEndFade = smoothstep(-14.5, -9.8, fwdS) * smoothstep(11.2, 9.0, fwdS);
               float isFife = step(0.5, uIsFifeBoat);
               float bowTipFwd = mix(7.30, 8.65, isFife);
               float hbRaw = evalHullHalfBeam(clamp(fwdS * mix(1.0, 0.84, isFife), -7.1, 7.35));
@@ -459,8 +460,8 @@ export class OceanMesh {
               float sternDist = length(vec2((fwdS + sternCenterFwd) * 0.60, sideS - mix(0.75, 0.62, isFife)));
               float sternLift = exp(-sternDist * sternDist * 0.30);
 
-              wakeH += (0.40 * primaryBow + 0.24 * secBow - 0.14 * bernoulli + 0.18 * sternLift) * froudeE * dispScale;
-              ridgeMask = max(ridgeMask, primaryBow * foamSpdScale * min(1.45, dispScale));
+              wakeH += (0.40 * primaryBow + 0.24 * secBow - 0.14 * bernoulli + 0.18 * sternLift) * froudeE * dispScale * hullEndFade;
+              ridgeMask = max(ridgeMask, primaryBow * foamSpdScale * min(1.45, dispScale) * hullEndFade);
             }
 
             // 2. Continuous segment-projected Froude Kelvin V-Wake & Transverse Stern Waves along uWake[32]
@@ -490,32 +491,39 @@ export class OceanMesh {
 
             float wakeLenS = max(1.0, uBoatScale.x);
             float wakeBeamS = max(1.0, uBoatScale.y);
-            if (bestDist2 < 680.0 * wakeLenS * wakeLenS && bestSpdKts > 0.8) {
-              float ptE = clamp(pow(max(0.0, bestSpdKts - 0.4) / 5.8, 1.42), 0.0, 1.80);
+            float maxWakeDist2 = 680.0 * wakeLenS * wakeLenS;
+            if (bestDist2 < maxWakeDist2 && bestSpdKts > 0.8) {
+              float ptE = clamp(pow(max(0.0, bestSpdKts - 0.4) / 5.8, 1.42), 0.0, 1.55);
               float ptMs = max(0.6, bestSpdKts * 0.514444);
-              float kTrans = clamp(9.81 / max(ptMs * ptMs, 0.9), 0.42, 3.4);
+              // Keep transverse wavelength >= 6m (kTrans <= 1.05) so vertex displacement NEVER aliases against the radial mesh!
+              float kTrans = clamp(9.81 / max(ptMs * ptMs, 2.5), 0.35, 1.05);
               float alongS = bestAlong / wakeLenS;
               float sideW = bestSide / wakeBeamS;
-              float sternBlend = smoothstep(0.0, 1.35, alongS);
-              float decay = ptE / sqrt(1.0 + alongS * 0.14);
+              float sternBlend = smoothstep(0.0, 1.6, alongS);
+              // Smooth radial & tail-end fadeouts eliminate any hard clipping crease or normal spike behind the stern
+              float radialFade = 1.0 - smoothstep(maxWakeDist2 * 0.55, maxWakeDist2 * 0.98, bestDist2);
+              float tailFade = 1.0 - smoothstep(34.0, 62.0, alongS);
+              float wakeFade = radialFade * tailFade;
+              float decay = (ptE / sqrt(1.0 + alongS * 0.18)) * wakeFade;
 
-              // 19.47 deg Kelvin cusp arm starting cleanly AT the transom (0.42m half-width -> zero detached stern moustaches!)
+              // 19.47 deg Kelvin cusp arm starting cleanly AT the transom (smooth non-aliasing crest!)
               float vArm = 0.42 + alongS * 0.335;
-              float armEnv = exp(-pow((sideW - vArm) / (0.68 + alongS * 0.055), 2.0));
-              float echelon = 0.68 + 0.32 * cos(kTrans * (alongS * 0.58 + sideW * 0.82));
+              float armEnv = exp(-pow((sideW - vArm) / (0.78 + alongS * 0.065), 2.0));
+              float echelon = 0.86 + 0.14 * cos(kTrans * (alongS * 0.58 + sideW * 0.82));
               float ridge1 = armEnv * echelon * (0.82 + 0.18 * sternBlend);
 
-              float dArm2 = sideW - (vArm + 2.0);
-              float ridge2 = exp(-dArm2 * dArm2 * 0.42) * (0.50 + 0.50 * cos(kTrans * (alongS * 0.52 + sideW * 0.85))) * 0.32 * sternBlend;
+              float dArm2 = sideW - (vArm + 2.2);
+              float ridge2 = exp(-dArm2 * dArm2 * 0.38) * (0.75 + 0.25 * cos(kTrans * (alongS * 0.52 + sideW * 0.85))) * 0.16 * sternBlend * exp(-alongS * 0.07);
 
-              float insideCone = 1.0 - smoothstep(vArm * 0.72, vArm * 1.04, sideW);
-              float transWave = cos(alongS * kTrans) * insideCone * 0.24 * sternBlend;
+              // Subtle, smooth transverse stern swell (never a high-frequency corrugated washboard!)
+              float insideCone = 1.0 - smoothstep(vArm * 0.65, vArm * 1.02, sideW);
+              float transWave = cos(alongS * kTrans) * insideCone * 0.075 * sternBlend * exp(-alongS * 0.085);
               float sternCore = exp(-sideW * sideW * 0.58) * exp(-alongS * 0.060);
 
-              wakeH += (0.34 * ridge1 + 0.18 * ridge2 + transWave * 1.40) * decay * pow(wakeBeamS, 0.45);
-              float ptFoam = smoothstep(1.8, 5.8, bestSpdKts);
+              wakeH += (0.24 * ridge1 + 0.10 * ridge2 + transWave) * decay * pow(wakeBeamS, 0.38);
+              float ptFoam = smoothstep(1.8, 5.8, bestSpdKts) * wakeFade;
               ridgeMask = max(ridgeMask, max(0.0, ridge1) * ptFoam * 0.64 * exp(-alongS * 0.062) * min(1.35, pow(wakeBeamS, 0.35)));
-              turbMask = max(turbMask, sternCore * smoothstep(1.6, 5.4, bestSpdKts) * exp(-alongS * 0.044));
+              turbMask = max(turbMask, sternCore * smoothstep(1.6, 5.4, bestSpdKts) * exp(-alongS * 0.044) * wakeFade);
             }
           }
 
@@ -565,24 +573,25 @@ export class OceanMesh {
             if (rSpd > 0.8 && rFwd < -5.8 && rFwd > -74.0) {
               float along = max(0.0, -6.2 - rFwd);
               float rMs = max(0.6, rSpd * 0.514444);
-              float kTrans = clamp(9.81 / max(rMs * rMs, 0.9), 0.42, 3.4);
-              float sternBlend = smoothstep(0.0, 1.35, along);
-              float decay = rFroude / sqrt(1.0 + along * 0.14);
+              float kTrans = clamp(9.81 / max(rMs * rMs, 2.5), 0.35, 1.05);
+              float sternBlend = smoothstep(0.0, 1.6, along);
+              float rTailFade = 1.0 - smoothstep(42.0, 72.0, along);
+              float decay = (rFroude / sqrt(1.0 + along * 0.18)) * rTailFade;
 
               float vArm = 1.02 + along * 0.353;
-              float armEnv = exp(-pow((rSide - vArm) / (0.85 + along * 0.055), 2.0));
-              float echelon = 0.58 + 0.42 * cos(kTrans * (along * 0.58 + rSide * 0.82));
+              float armEnv = exp(-pow((rSide - vArm) / (0.85 + along * 0.065), 2.0));
+              float echelon = 0.86 + 0.14 * cos(kTrans * (along * 0.58 + rSide * 0.82));
               float ridge1 = armEnv * echelon * (0.35 + 0.65 * sternBlend);
 
               float dArm2 = rSide - (vArm + 2.2);
-              float ridge2 = exp(-dArm2 * dArm2 * 0.42) * (0.50 + 0.50 * cos(kTrans * (along * 0.52 + rSide * 0.85))) * 0.42 * sternBlend;
+              float ridge2 = exp(-dArm2 * dArm2 * 0.38) * (0.75 + 0.25 * cos(kTrans * (along * 0.52 + rSide * 0.85))) * 0.16 * sternBlend * exp(-along * 0.07);
 
-              float insideCone = 1.0 - smoothstep(vArm * 0.72, vArm * 1.04, rSide);
-              float transWave = cos(along * kTrans) * insideCone * 0.24 * sternBlend;
+              float insideCone = 1.0 - smoothstep(vArm * 0.65, vArm * 1.02, rSide);
+              float transWave = cos(along * kTrans) * insideCone * 0.075 * sternBlend * exp(-along * 0.085);
               float sternCore = exp(-rSide * rSide * 0.68) * exp(-along * 0.065);
 
-              wakeH += (0.34 * ridge1 + 0.20 * ridge2 + transWave * 1.40) * decay;
-              ridgeMask = max(ridgeMask, max(0.0, ridge1) * rFoamSpd * exp(-along * 0.055));
+              wakeH += (0.24 * ridge1 + 0.10 * ridge2 + transWave) * decay;
+              ridgeMask = max(ridgeMask, max(0.0, ridge1) * rFoamSpd * exp(-along * 0.055) * rTailFade);
               turbMask = max(turbMask, sternCore * smoothstep(1.6, 5.4, rSpd) * exp(-along * 0.042));
             }
           }
@@ -1372,8 +1381,9 @@ export class OceanMesh {
             float szS = mix(0.18, 0.32, beaufortAmt) * (0.46 + 0.80 * s3 * s3);
             float spotSmall = smoothstep(szS, szS * 0.14, shapeS - (foamLace - 0.46) * 0.22) * lifeS;
 
-            // Near the boat, keep 2D white horses subtle so real 3D spilling breakers dominate; keep scattered whitecaps toward horizon
-            float peakHeightNorm = vCrestHeight / max(0.32, uWindSpeed * 0.055);
+            // Normalize crest height by LOCAL sea-state amplitude (including shelter) so sheltered channels like The Solent still get lively whitecaps in strong winds!
+            float localWaveScale = max(0.22, uWindSpeed * 0.055 * (0.30 + 0.70 * vShelter));
+            float peakHeightNorm = vCrestHeight / localWaveScale;
             float nearCrestGate = smoothstep(0.22, 0.62, peakHeightNorm);
             float nearAtten = mix(0.45, 1.0, smoothstep(55.0, 220.0, camDist));
             float crestWeight = mix(nearCrestGate * nearAtten, 1.0, smoothstep(95.0, 290.0, camDist));
@@ -1391,7 +1401,7 @@ export class OceanMesh {
             // True 3D wave face orientation relative to wave propagation (+uWindTravelDir):
             // > 0 = steep forward/leeward face pitching DOWN toward trough; < 0 = windward back slope behind crest
             float leewardSlope = dot(vNormal.xz, uWindTravelDir);
-            float crestNorm = vCrestHeight / max(0.32, uWindSpeed * 0.054);
+            float crestNorm = vCrestHeight / max(0.22, uWindSpeed * 0.054 * (0.30 + 0.70 * vShelter));
             float onForwardFace = smoothstep(0.06, 0.68, crestNorm);
             float onCrestTop = smoothstep(0.28, 0.85, crestNorm);
 

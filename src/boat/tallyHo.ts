@@ -295,20 +295,20 @@ export class TallyHoBoat {
       side: THREE.DoubleSide,
       shadowSide: THREE.DoubleSide,
     });
-    this.applyBacklitSailShader(this.sailMaterial, 0.92, true);
+    this.applyBacklitSailShader(this.sailMaterial, 0.26, true);
 
     const spiTex = this.createSpinnakerTexture(boatId);
     this.spinnakerMaterial = new THREE.MeshStandardMaterial({
       map: spiTex,
       color: 0xffffff,
       emissive: 0x3b2a1a,
-      emissiveIntensity: 0.06,
+      emissiveIntensity: 0.04,
       roughness: 0.44,
       metalness: 0.0,
       side: THREE.DoubleSide,
       shadowSide: THREE.DoubleSide,
     });
-    this.applyBacklitSailShader(this.spinnakerMaterial, 1.15, false);
+    this.applyBacklitSailShader(this.spinnakerMaterial, 0.52, false);
 
     this.buildSails();
     this.buildReefRoll();
@@ -1040,8 +1040,9 @@ export class TallyHoBoat {
               }
             #endif
             float clothTrans = ${useSeamMask ? 'texture2D(uTranslucencyMap, vMapUv).r' : '0.92'};
-            float scatter = (0.34 * backFacing + 0.76 * viewThroughSun * (0.28 + 0.72 * backFacing)) * clothTrans * uBacklightStrength * (0.10 + 0.90 * sunShadowVis);
-            vec3 warmTint = mix(vec3(1.06, 0.98, 0.86), vec3(1.13, 1.00, 0.82), viewThroughSun);
+            // Realistic canvas translucency: shadowed side stays clearly darker than sunlit face, with warm glow only when looking through toward the sun
+            float scatter = (0.16 * backFacing + 0.48 * viewThroughSun * backFacing) * clothTrans * uBacklightStrength * (0.08 + 0.92 * sunShadowVis);
+            vec3 warmTint = mix(vec3(1.04, 0.95, 0.80), vec3(1.14, 0.98, 0.76), viewThroughSun);
             reflectedLight.directDiffuse += diffuseColor.rgb * uSunColor * warmTint * scatter * ${intensity.toFixed(2)};
           }`
         );

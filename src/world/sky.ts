@@ -975,9 +975,9 @@ export class SkyAtmosphere {
 
   private updateSceneEnvIntensity() {
     const clearMod = (1.0 - 0.62 * this.cloudCoverValue) * (1.0 - 0.58 * this.storminess);
-    const twiDim = 1.0 - this.twilightFactor * 0.48;
+    const twiDim = 1.0 - this.twilightFactor * 0.52;
     (this.scene as unknown as { environmentIntensity?: number }).environmentIntensity =
-      (0.04 + 0.36 * this.daylightFactor * twiDim) * clearMod;
+      (0.03 + 0.22 * this.daylightFactor * twiDim) * clearMod;
   }
 
   public setTimeOfDay(hours: number) {
@@ -1161,7 +1161,7 @@ export class SkyAtmosphere {
     // Strong dramatic contrast between dazzling clear sunshine (~3.45) and muted overcast (~0.55) / storm (~0.25)
     const cloudAtten = (1.0 - 0.82 * Math.pow(cc, 1.05)) * (1.0 - 0.64 * storm);
     if (sunElevDeg >= -1.8) {
-      const sunStrength = (0.62 + 2.85 * smoothstep(-2.0, 24, sunElevDeg)) * cloudAtten;
+      const sunStrength = (0.68 + 3.05 * smoothstep(-2.0, 24, sunElevDeg)) * cloudAtten;
       this.sunColor.copy(sunCol);
       this.sunLight.color.copy(sunCol);
       this.sunLight.intensity = sunStrength;
@@ -1181,7 +1181,7 @@ export class SkyAtmosphere {
       .copy(new THREE.Color(0x081018))
       .lerp(new THREE.Color(0x162b38), daylight * (1.0 - cc * 0.45) * (1.0 - storm * 0.55))
       .lerp(new THREE.Color(0x281814), twilight * 0.45);
-    this.baseHemiIntensity = (0.12 + 0.44 * daylight * (1.0 - cc * 0.28)) * (1.0 - storm * 0.45);
+    this.baseHemiIntensity = (0.08 + 0.28 * daylight * (1.0 - cc * 0.24)) * (1.0 - storm * 0.45);
     this.hemiLight.intensity = this.baseHemiIntensity;
 
     this.fogDensity = this.basePresetFog * (0.78 + cc * 0.58) * this.skyFogMult * this.fogScale;

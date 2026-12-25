@@ -96,7 +96,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'John Alden',
     taglineFr: 'Coque bleu nuit · 1re sur la ligne Fastnet 1927 (52 min d’avance)',
     taglineEn: 'Midnight navy hull · 1927 Fastnet Line Honours (52m ahead)',
-    modelUrl: './models/la_goleta.glb?v=7',
+    modelUrl: './models/la_goleta.glb?v=8',
     sailTintHex: 0xf7eed6,
     hullAccentHex: '#60a5fa',
     polars: {
@@ -127,7 +127,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'Chantier Rhoose (Gand)',
     taglineFr: 'Coque noire & pavois gris · Hunier carré & voile d’étai · Mer du Nord 1945',
     taglineEn: 'Black hull & pale bulwarks · Square fore-topsail & fisherman · Ghent 1945',
-    modelUrl: './models/johanna_lucretia.glb?v=7',
+    modelUrl: './models/johanna_lucretia.glb?v=8',
     sailTintHex: 0xf6ebd4,
     hullAccentHex: '#cbd5e1',
     polars: {
@@ -158,7 +158,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'Chantiers de Normandie (Fécamp)',
     taglineFr: 'Coque blanche & roufs acajou · Goélette école de la Marine Nationale (1932)',
     taglineEn: 'Pure white hull & mahogany deckhouses · Iconic 1932 French Navy topsail schooner',
-    modelUrl: './models/la_belle_poule.glb?v=8',
+    modelUrl: './models/la_belle_poule.glb?v=9',
     sailTintHex: 0xfdfcf7,
     hullAccentHex: '#ffffff',
     polars: {
@@ -189,7 +189,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'Alexandre Pâris',
     taglineFr: 'Coque noire · 3× vainqueur Fastnet (1925, 1929, 1930)',
     taglineEn: 'Black hull · 3× Fastnet winner (1925, 1929, 1930)',
-    modelUrl: './models/jolie_brise.glb?v=6',
+    modelUrl: './models/jolie_brise.glb?v=7',
     sailTintHex: 0xc26537,
     hullAccentHex: '#f59e0b',
     polars: {
@@ -220,7 +220,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'William Fife III',
     taglineFr: 'Coque blanche · Amiral du Yacht Club de Monaco · 19,6 m de pure régate',
     taglineEn: 'White hull · Yacht Club de Monaco flagship · 19.6m racing cutter',
-    modelUrl: './models/tuiga.glb?v=9',
+    modelUrl: './models/tuiga.glb?v=10',
     sailTintHex: 0xfcf6e8,
     hullAccentHex: '#f4efe3',
     polars: {
@@ -251,7 +251,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'William Fife III',
     taglineFr: 'Coque en acajou verni · Pur-sang des régates britanniques de 1912',
     taglineEn: 'Varnished mahogany hull · Iconic 1912 Scottish 15m JI racer',
-    modelUrl: './models/lady_anne.glb?v=11',
+    modelUrl: './models/lady_anne.glb?v=12',
     sailTintHex: 0xf8efd8,
     hullAccentHex: '#b45309',
     polars: {
@@ -282,7 +282,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'William Fife III',
     taglineFr: 'Coque noire à liseré or · Plan Fife légendaire d’Éric Tabarly',
     taglineEn: 'Black hull & gold cove · Éric Tabarly’s legendary William Fife design',
-    modelUrl: './models/pen_duick.glb?v=10',
+    modelUrl: './models/pen_duick.glb?v=11',
     sailTintHex: 0xf5ecd6,
     hullAccentHex: '#d4af37',
     polars: {
