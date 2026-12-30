@@ -82,6 +82,8 @@ export interface HudCallbacks {
   getGamepadSettings?: () => GamepadSettings;
   onUpdateGamepadSettings?: (patch: Partial<GamepadSettings>) => void;
   onTestGamepadRumble?: () => void;
+  onCalibrateGamepadNeutral?: () => [number, number, number, number];
+  onResetGamepadCalibration?: () => [number, number, number, number];
 }
 
 function formatTimeWithPeriod(hours: number): string {
@@ -1032,13 +1034,17 @@ export class NauticalHud {
     this.gamepadModal = new GamepadModal(this.root, {
       getSettings: () =>
         this.cb.getGamepadSettings?.() ?? {
+          enabled: false,
           deadzone: 0.14,
           cameraSensitivity: 1.0,
           invertSteer: false,
           rumbleEnabled: true,
+          axisOffsets: [0, 0, 0, 0],
         },
       onUpdateSettings: (patch) => this.cb.onUpdateGamepadSettings?.(patch),
       onTestRumble: () => this.cb.onTestGamepadRumble?.(),
+      onCalibrateNeutral: () => this.cb.onCalibrateGamepadNeutral?.() ?? [0, 0, 0, 0],
+      onResetCalibration: () => this.cb.onResetGamepadCalibration?.() ?? [0, 0, 0, 0],
     });
     this.btnGamepadHud = this.root.querySelector('.btn-gamepad-hud')!;
     this.btnGamepadHud.addEventListener('click', () => this.gamepadModal.toggle());
@@ -5799,6 +5805,7 @@ export class NauticalHud {
         { strong: 'A / Ctrl+A', text: tr('Ancre / Ponton', 'Anchor / Cast off') },
         { strong: 'M / Shift+M', text: tr('Moteur Av / Ar', 'Engine Fwd / Rev') },
         { strong: 'P', text: tr('Pilote auto', 'Autopilot') },
+        { strong: 'W', text: tr('Essuie-glace', 'Wiper') },
         { strong: 'N', text: tr('Carte', 'Chart') },
         { strong: tr('Échap', 'Esc'), text: 'Menu' },
       ],

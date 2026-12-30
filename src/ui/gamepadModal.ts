@@ -5,13 +5,24 @@ export interface GamepadModalCallbacks {
   getSettings: () => GamepadSettings;
   onUpdateSettings: (patch: Partial<GamepadSettings>) => void;
   onTestRumble: () => void;
+  onCalibrateNeutral: () => [number, number, number, number];
+  onResetCalibration: () => [number, number, number, number];
 }
 
 const I18N = {
   fr: {
-    title: 'Contrôles Manette',
-    connected: 'Connectée',
+    title: 'Contrôles Manette / Joystick',
+    connected: 'Connectée et active',
+    connectedDisabled: 'Détectée (désactivée)',
     notConnected: 'Aucune manette détectée — branchez une manette Xbox, PlayStation ou Steam Deck',
+    enableLabel: 'Activer la manette / joystick',
+    enableHint: 'Désactivé par défaut pour éviter qu’un joystick ou throttle de vol non calibré ne fasse tourner la caméra.',
+    calibTitle: 'Calibration du point neutre',
+    calibDesc: 'Ne touchez à rien : laissez tous les sticks, manettes et gaz au repos, puis cliquez sur Calibrer.',
+    calibBtn: '🎯 Calibrer le neutre (OK)',
+    calibReset: '↺ Réinitialiser',
+    calibDone: 'Point neutre calibré',
+    calibOffsets: 'Décalage neutre',
     mappingTitle: 'Raccourcis en navigation',
     settingsTitle: 'Réglages manette',
     steer: 'Barrer (lofer / abattre)',
@@ -38,9 +49,18 @@ const I18N = {
     autoSwitch: 'La barre de raccourcis en bas bascule automatiquement entre Clavier/Souris et Manette dès que vous utilisez l’un ou l’autre.',
   },
   en: {
-    title: 'Controller Controls',
-    connected: 'Connected',
+    title: 'Controller / Joystick Controls',
+    connected: 'Connected & active',
+    connectedDisabled: 'Detected (disabled)',
     notConnected: 'No controller detected — connect an Xbox, PlayStation, or Steam Deck gamepad',
+    enableLabel: 'Enable controller / joystick',
+    enableHint: 'Disabled by default so an uncalibrated flight stick or HOTAS throttle never spins the camera.',
+    calibTitle: 'Neutral Center Calibration',
+    calibDesc: 'Do not touch anything: leave all sticks, throttles, and levers at rest, then click Calibrate.',
+    calibBtn: '🎯 Calibrate Neutral (OK)',
+    calibReset: '↺ Reset',
+    calibDone: 'Neutral position calibrated',
+    calibOffsets: 'Neutral offset',
     mappingTitle: 'Sailing Controls',
     settingsTitle: 'Controller Settings',
     steer: 'Steer (luff / bear away)',
@@ -67,9 +87,18 @@ const I18N = {
     autoSwitch: 'The bottom shortcut bar automatically switches between Keyboard/Mouse and Controller whenever you touch either.',
   },
   es: {
-    title: 'Controles de Mando',
-    connected: 'Conectado',
+    title: 'Controles de Mando / Joystick',
+    connected: 'Conectado y activo',
+    connectedDisabled: 'Detectado (desactivado)',
     notConnected: 'Ningún mando detectado — conecta un mando Xbox, PlayStation o Steam Deck',
+    enableLabel: 'Activar mando / joystick',
+    enableHint: 'Desactivado por defecto para evitar que un joystick o acelerador sin calibrar gire la cámara.',
+    calibTitle: 'Calibración de punto neutro',
+    calibDesc: 'No toques nada: deja todos los sticks, palancas y mandos en reposo y pulsa Calibrar.',
+    calibBtn: '🎯 Calibrar neutro (OK)',
+    calibReset: '↺ Restablecer',
+    calibDone: 'Punto neutro calibrado',
+    calibOffsets: 'Desplazamiento neutro',
     mappingTitle: 'Controles de navegación',
     settingsTitle: 'Ajustes del mando',
     steer: 'Timón (orzar / arribar)',
@@ -183,7 +212,9 @@ export class GamepadModal {
     ];
 
     const statusBadge = this.connected
-      ? `<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:rgba(46,204,113,0.18);border:1px solid rgba(46,204,113,0.5);color:#7ef2a9;font-size:12px;">● ${t.connected} · ${lbl.familyLabel}</span>`
+      ? s.enabled
+        ? `<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:rgba(46,204,113,0.18);border:1px solid rgba(46,204,113,0.5);color:#7ef2a9;font-size:12px;">● ${t.connected} · ${lbl.familyLabel}</span>`
+        : `<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:rgba(244,211,126,0.15);border:1px solid rgba(244,211,126,0.48);color:#f4d37e;font-size:12px;">◐ ${t.connectedDisabled} · ${lbl.familyLabel}</span>`
       : `<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.18);color:#b8c7d9;font-size:12px;">○ ${t.notConnected}</span>`;
 
     const idLine =
@@ -191,13 +222,37 @@ export class GamepadModal {
         ? `<div style="font-size:11px;color:#9ab0c7;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.controllerId.replace(/</g, '&lt;')}</div>`
         : '';
 
+    const fmtOff = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
+    const offStr = `LX ${fmtOff(s.axisOffsets[0])} · RX ${fmtOff(s.axisOffsets[2])} · RY ${fmtOff(s.axisOffsets[3])}`;
+
     this.card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;">
         <h3 style="margin:0;font-size:17px;color:#f4d37e;letter-spacing:0.03em;">🎮 ${t.title}</h3>
         <button type="button" class="icon-btn gp-btn-close" title="${t.close}">✕</button>
       </div>
-      <div style="margin-bottom:12px;">${statusBadge}${idLine}</div>
-      <div style="font-size:12px;color:#b8c7d9;margin-bottom:14px;line-height:1.45;">${t.autoSwitch}</div>
+      <div style="margin-bottom:10px;">${statusBadge}${idLine}</div>
+
+      <div style="padding:10px 12px;border-radius:9px;background:${s.enabled ? 'rgba(46,204,113,0.10)' : 'rgba(244,211,126,0.08)'};border:1px solid ${s.enabled ? 'rgba(46,204,113,0.40)' : 'rgba(244,211,126,0.35)'};margin-bottom:12px;">
+        <label style="display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;color:#fff;cursor:pointer;">
+          <input type="checkbox" class="gp-chk-enable" ${s.enabled ? 'checked' : ''} style="width:16px;height:16px;" />
+          <span>${t.enableLabel}</span>
+        </label>
+        <div style="font-size:11.5px;color:#b8c7d9;margin-top:4px;line-height:1.4;">${t.enableHint}</div>
+      </div>
+
+      <div style="padding:10px 12px;border-radius:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.11);margin-bottom:14px;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#e2b857;margin-bottom:4px;">${t.calibTitle}</div>
+        <div style="font-size:12px;color:#cbd7e6;margin-bottom:8px;line-height:1.4;">${t.calibDesc}</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="icon-btn gp-btn-calibrate" style="font-size:12px;padding:5px 12px;border-color:rgba(126,242,169,0.55);color:#7ef2a9;">${t.calibBtn}</button>
+            <button type="button" class="icon-btn gp-btn-calib-reset" style="font-size:11.5px;padding:5px 10px;">${t.calibReset}</button>
+          </div>
+          <span class="gp-calib-status" style="font-size:11px;color:#9ab0c7;">${t.calibOffsets}: ${offStr}</span>
+        </div>
+      </div>
+
+      <div style="font-size:12px;color:#b8c7d9;margin-bottom:12px;line-height:1.45;">${t.autoSwitch}</div>
 
       <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#e2b857;margin-bottom:8px;">${t.mappingTitle} (${lbl.familyLabel})</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:6px 14px;margin-bottom:16px;">
@@ -240,6 +295,27 @@ export class GamepadModal {
     `;
 
     this.card.querySelector('.gp-btn-close')?.addEventListener('click', () => this.close());
+    const enableChk = this.card.querySelector<HTMLInputElement>('.gp-chk-enable');
+    enableChk?.addEventListener('change', () => {
+      this.cb.onUpdateSettings({ enabled: enableChk.checked });
+      this.render();
+    });
+
+    const calibStatus = this.card.querySelector<HTMLElement>('.gp-calib-status');
+    this.card.querySelector('.gp-btn-calibrate')?.addEventListener('click', () => {
+      const off = this.cb.onCalibrateNeutral();
+      if (calibStatus) {
+        calibStatus.style.color = '#7ef2a9';
+        calibStatus.textContent = `✓ ${t.calibDone} (LX ${fmtOff(off[0])} · RX ${fmtOff(off[2])} · RY ${fmtOff(off[3])})`;
+      }
+    });
+    this.card.querySelector('.gp-btn-calib-reset')?.addEventListener('click', () => {
+      this.cb.onResetCalibration();
+      if (calibStatus) {
+        calibStatus.style.color = '#9ab0c7';
+        calibStatus.textContent = `${t.calibOffsets}: LX +0.00 · RX +0.00 · RY +0.00`;
+      }
+    });
     const dzInput = this.card.querySelector<HTMLInputElement>('.gp-inp-dz');
     const dzVal = this.card.querySelector<HTMLElement>('.gp-dz-val');
     dzInput?.addEventListener('input', () => {
@@ -271,6 +347,9 @@ export class GamepadModal {
     });
 
     this.card.querySelector('.gp-btn-vpad')?.addEventListener('click', () => {
+      if (!this.virtualPadEl) {
+        this.cb.onUpdateSettings({ enabled: true });
+      }
       this.toggleVirtualPad();
       if (this.virtualPadEl) this.close();
     });

@@ -2,10 +2,12 @@ export type GamepadFamily = 'xbox' | 'playstation' | 'nintendo';
 export type InputMode = 'kbm' | 'gamepad';
 
 export interface GamepadSettings {
-  deadzone: number;          // 0.05..0.35
-  cameraSensitivity: number; // 0.4..2.2
+  enabled: boolean;                             // Disabled by default so uncalibrated flight sticks / HOTAS never spin the camera
+  deadzone: number;                             // 0.05..0.35
+  cameraSensitivity: number;                    // 0.4..2.2
   invertSteer: boolean;
   rumbleEnabled: boolean;
+  axisOffsets: [number, number, number, number]; // Neutral rest offsets for axes[0..3]
 }
 
 export interface GamepadButtonLabels {
@@ -63,10 +65,12 @@ export interface VirtualGamepadState {
 const STORAGE_KEY = 'sailing_up_gamepad_v1';
 
 const DEFAULT_SETTINGS: GamepadSettings = {
+  enabled: false,
   deadzone: 0.14,
   cameraSensitivity: 1.0,
   invertSteer: false,
   rumbleEnabled: true,
+  axisOffsets: [0, 0, 0, 0],
 };
 
 export function detectGamepadFamily(id: string): GamepadFamily {
@@ -158,9 +162,17 @@ export function getGamepadLabels(family: GamepadFamily): GamepadButtonLabels {
 function loadSettings(): GamepadSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return { ...DEFAULT_SETTINGS, axisOffsets: [0, 0, 0, 0] };
     const p = JSON.parse(raw) as Partial<GamepadSettings>;
+    const rawOff = Array.isArray(p.axisOffsets) ? p.axisOffsets : [0, 0, 0, 0];
+    const axisOffsets: [number, number, number, number] = [
+      typeof rawOff[0] === 'number' && Number.isFinite(rawOff[0]) ? Math.max(-1, Math.min(1, rawOff[0])) : 0,
+      typeof rawOff[1] === 'number' && Number.isFinite(rawOff[1]) ? Math.max(-1, Math.min(1, rawOff[1])) : 0,
+      typeof rawOff[2] === 'number' && Number.isFinite(rawOff[2]) ? Math.max(-1, Math.min(1, rawOff[2])) : 0,
+      typeof rawOff[3] === 'number' && Number.isFinite(rawOff[3]) ? Math.max(-1, Math.min(1, rawOff[3])) : 0,
+    ];
     return {
+      enabled: Boolean(p.enabled),
       deadzone: typeof p.deadzone === 'number' ? Math.max(0.05, Math.min(0.35, p.deadzone)) : DEFAULT_SETTINGS.deadzone,
       cameraSensitivity:
         typeof p.cameraSensitivity === 'number'
@@ -168,9 +180,10 @@ function loadSettings(): GamepadSettings {
           : DEFAULT_SETTINGS.cameraSensitivity,
       invertSteer: Boolean(p.invertSteer),
       rumbleEnabled: p.rumbleEnabled !== false,
+      axisOffsets,
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, axisOffsets: [0, 0, 0, 0] };
   }
 }
 
@@ -188,6 +201,7 @@ export class GamepadController {
   public connected = false;
   public family: GamepadFamily = 'xbox';
   public controllerId = '';
+  public lastRawAxes: [number, number, number, number] = [0, 0, 0, 0];
 
   private prevButtons: boolean[] = new Array(18).fill(false);
   private lastRumbleMs = 0;
@@ -208,7 +222,9 @@ export class GamepadController {
       this.connected = true;
       this.controllerId = gp?.id || 'Standard Gamepad';
       this.family = detectGamepadFamily(this.controllerId);
-      this.setInputMode('gamepad');
+      if (this.settings.enabled) {
+        this.setInputMode('gamepad');
+      }
       this.onConnectionChange?.(true, this.family, this.controllerId);
     });
 
@@ -248,7 +264,17 @@ export class GamepadController {
   }
 
   public updateSettings(patch: Partial<GamepadSettings>) {
+    const nextEnabled = typeof patch.enabled === 'boolean' ? patch.enabled : this.settings.enabled;
+    const nextOffsets: [number, number, number, number] = patch.axisOffsets
+      ? [
+          Math.max(-1, Math.min(1, patch.axisOffsets[0] ?? 0)),
+          Math.max(-1, Math.min(1, patch.axisOffsets[1] ?? 0)),
+          Math.max(-1, Math.min(1, patch.axisOffsets[2] ?? 0)),
+          Math.max(-1, Math.min(1, patch.axisOffsets[3] ?? 0)),
+        ]
+      : this.settings.axisOffsets;
     this.settings = {
+      enabled: nextEnabled,
       deadzone:
         typeof patch.deadzone === 'number'
           ? Math.max(0.05, Math.min(0.35, patch.deadzone))
@@ -259,8 +285,40 @@ export class GamepadController {
           : this.settings.cameraSensitivity,
       invertSteer: typeof patch.invertSteer === 'boolean' ? patch.invertSteer : this.settings.invertSteer,
       rumbleEnabled: typeof patch.rumbleEnabled === 'boolean' ? patch.rumbleEnabled : this.settings.rumbleEnabled,
+      axisOffsets: nextOffsets,
     };
     saveSettings(this.settings);
+    if (!this.settings.enabled) {
+      this.prevButtons.fill(false);
+      this.setInputMode('kbm');
+    } else if (this.connected) {
+      this.setInputMode('gamepad');
+    }
+  }
+
+  public calibrateNeutral(): [number, number, number, number] {
+    // Read live raw axes immediately so the untouched rest position becomes exact neutral (0, 0, 0, 0)
+    let axes: readonly number[] = this.lastRawAxes;
+    if (this.virtualState) {
+      axes = this.virtualState.axes;
+    } else {
+      const gp = this.findActiveGamepad();
+      if (gp) axes = gp.axes;
+    }
+    const offsets: [number, number, number, number] = [
+      Math.max(-1, Math.min(1, axes[0] ?? 0)),
+      Math.max(-1, Math.min(1, axes[1] ?? 0)),
+      Math.max(-1, Math.min(1, axes[2] ?? 0)),
+      Math.max(-1, Math.min(1, axes[3] ?? 0)),
+    ];
+    this.updateSettings({ axisOffsets: offsets });
+    return offsets;
+  }
+
+  public resetCalibration(): [number, number, number, number] {
+    const zero: [number, number, number, number] = [0, 0, 0, 0];
+    this.updateSettings({ axisOffsets: zero });
+    return zero;
   }
 
   public notifyKeyboardOrMouseActivity() {
@@ -395,10 +453,19 @@ export class GamepadController {
       }
     }
 
+    this.lastRawAxes = [axes[0] ?? 0, axes[1] ?? 0, axes[2] ?? 0, axes[3] ?? 0];
+
+    // If controller input is disabled (default), ignore all axes & buttons so uncalibrated joysticks/throttles never hijack steering or camera!
+    if (!this.settings.enabled) {
+      this.prevButtons.fill(false);
+      return empty;
+    }
+
     const dz = this.settings.deadzone;
-    const rawLx = this.applyDeadzone(axes[0] ?? 0, dz);
-    const rawRx = this.applyDeadzone(axes[2] ?? 0, dz);
-    const rawRy = this.applyDeadzone(axes[3] ?? 0, dz);
+    const off = this.settings.axisOffsets;
+    const rawLx = this.applyDeadzone(Math.max(-1, Math.min(1, (axes[0] ?? 0) - off[0])), dz);
+    const rawRx = this.applyDeadzone(Math.max(-1, Math.min(1, (axes[2] ?? 0) - off[2])), dz);
+    const rawRy = this.applyDeadzone(Math.max(-1, Math.min(1, (axes[3] ?? 0) - off[3])), dz);
 
     // Quadratic response curve on left stick for fine course adjustments + full helm authority
     let steerAxis = Math.sign(rawLx) * Math.pow(Math.abs(rawLx), 1.45);

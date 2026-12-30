@@ -334,7 +334,7 @@ export class SkyAtmosphere {
   private cloudAltTop = 4200;
   private cloudSteps = 14;
   private aerosolDensity = 0.12;
-  private storminess = 0.0;
+  public storminess = 0.0;
   public get storminessValue(): number {
     return this.storminess;
   }

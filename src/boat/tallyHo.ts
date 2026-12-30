@@ -2049,17 +2049,17 @@ export class TallyHoBoat {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 72; i++) {
       const ang = rand() * Math.PI * 2;
-      const rad = Math.sqrt(rand()) * (size * 0.43);
+      const rad = Math.sqrt(rand()) * (size * 0.44);
       const px = size * 0.5 + Math.cos(ang) * rad;
       const py = size * 0.5 + Math.sin(ang) * rad;
-      const dr = 0.8 + Math.pow(rand(), 2.0) * 1.9;
-      const da = 0.42 + rand() * 0.54;
-      const dg = ctx.createRadialGradient(px, py, 0.15, px, py, dr);
+      const dr = 0.45 + Math.pow(rand(), 2.4) * 1.15;
+      const da = 0.28 + rand() * 0.44;
+      const dg = ctx.createRadialGradient(px, py, 0.1, px, py, dr);
       dg.addColorStop(0.0, `rgba(255, 255, 255, ${da.toFixed(2)})`);
-      dg.addColorStop(0.6, `rgba(240, 248, 255, ${(da * 0.65).toFixed(2)})`);
-      dg.addColorStop(1.0, 'rgba(230, 244, 252, 0.0)');
+      dg.addColorStop(0.55, `rgba(238, 248, 255, ${(da * 0.52).toFixed(2)})`);
+      dg.addColorStop(1.0, 'rgba(225, 242, 252, 0.0)');
       ctx.fillStyle = dg;
       ctx.beginPath();
       ctx.arc(px, py, dr, 0, Math.PI * 2);
@@ -2071,7 +2071,7 @@ export class TallyHoBoat {
   }
 
   private buildSprayFX() {
-    const count = 420;
+    const count = 1050;
     this.sprayPositions = new Float32Array(count * 3);
     this.sprayVelocities = new Float32Array(count * 3);
     this.sprayAges = new Float32Array(count);
@@ -2904,7 +2904,7 @@ export class TallyHoBoat {
       this.sprayMat.color.setRGB(0.055 + 0.905 * dl, 0.075 + 0.905 * dl, 0.105 + 0.885 * dl);
     }
     if (!this.isRemote && this.sprayPoints) {
-      this.updateSpray(p.boatSpeedKts, p.windPressure, p.waveImpact, p.awaRad, dt);
+      this.updateSpray(p.boatSpeedKts, p.windPressure, p.waveImpact, p.awaRad, p.trueWindSpeedKts, dt);
     }
   }
 
@@ -4932,15 +4932,25 @@ export class TallyHoBoat {
     return maxB * Math.pow(t, 0.72);
   }
 
-  private updateSpray(speedKts: number, windPressure: number, waveImpact: number, awaRad: number, dt: number) {
+  private updateSpray(
+    speedKts: number,
+    windPressure: number,
+    waveImpact: number,
+    awaRad: number,
+    trueWindSpeedKts: number,
+    dt: number
+  ) {
     if (!this.sprayPoints) return;
-    const active = speedKts > 3.6 || waveImpact > 0.18;
-    const speedExcess = Math.max(0, (speedKts - 3.4) / 4.4);
-    const impactDrive = Math.max(0, (waveImpact - 0.16) * 1.45);
-    const galeDrive = Math.min(1.2, Math.max(0, windPressure - 0.65) * 0.9 + impactDrive);
-    const intensity = Math.min(1.65, speedExcess * 0.85 + impactDrive + galeDrive * 0.35);
-    const windDriftX = -Math.sin(awaRad) * windPressure * 2.1;
-    const windDriftZ = Math.cos(awaRad) * windPressure * 0.85;
+    const upwindFactor = Math.max(0, Math.cos(awaRad * 0.85)); // strongest close-hauled / beating into seas
+    const windSprayGate = Math.max(0, Math.min(1, (trueWindSpeedKts - 11.0) / 14.0));
+    const active = speedKts > 3.2 || waveImpact > 0.16;
+    const speedExcess = Math.max(0, (speedKts - 3.2) / 4.2);
+    const impactDrive = Math.max(0, (waveImpact - 0.14) * 1.65);
+    const upwindSlam = impactDrive * (0.45 + 0.85 * upwindFactor) * (0.35 + 0.65 * windSprayGate);
+    const galeDrive = Math.min(1.4, Math.max(0, windPressure - 0.55) * 1.0 + upwindSlam);
+    const intensity = Math.min(1.95, speedExcess * 0.82 + impactDrive + galeDrive * 0.42);
+    const windDriftX = -Math.sin(awaRad) * (1.2 + windPressure * 3.1);
+    const windDriftZ = Math.cos(awaRad) * (0.8 + windPressure * 1.85);
     const weatherSign = awaRad >= 0 ? 1 : -1;
     const count = this.sprayAges.length;
 
@@ -4950,45 +4960,83 @@ export class TallyHoBoat {
     const sprayScale = isVic ? 2.9 : rigT === 'frigate_3m' ? 2.3 : rigT === 'dutch_jacht' ? 1.25 : 1.0;
 
     if (this.sprayMat) {
-      this.sprayMat.size = Math.min(0.95, (0.18 + intensity * 0.13 + impactDrive * 0.09) * Math.sqrt(sprayScale));
-      this.sprayMat.opacity = Math.min(0.76, 0.30 + intensity * 0.24 + impactDrive * 0.15);
+      this.sprayMat.size = Math.min(0.64, (0.11 + intensity * 0.075 + upwindSlam * 0.055) * Math.sqrt(sprayScale));
+      this.sprayMat.opacity = Math.min(0.56, 0.22 + intensity * 0.16 + upwindSlam * 0.12);
     }
 
+    const dragFactor = Math.max(0.7, 1.0 - 1.35 * dt);
     for (let i = 0; i < count; i++) {
-      const isPlume = i >= 240;
-      const ageRate = isPlume
-        ? 1.25 + speedKts * 0.12 + impactDrive * 1.3
-        : 1.55 + speedKts * 0.16 + impactDrive * 1.1;
+      const isDeckSheet = i >= 680; // Layer 3: dramatic over-the-bow upwind spray mist sweeping across foredeck!
+      const isPlume = i >= 340 && i < 680; // Layer 2: fine bow-flare wave-slam fan plumes (visible from Drone!)
+      // Per-particle irrational-ratio lifetime multiplier breaks all periodic "machine-gun" synchronization!
+      const pJitter = 0.62 + ((i * 0.6180339887) % 1.0) * 0.82;
+      const ageRate =
+        (isDeckSheet
+          ? 0.78 + speedKts * 0.07 + upwindSlam * 0.35
+          : isPlume
+            ? 0.98 + speedKts * 0.09 + impactDrive * 0.75
+            : 1.42 + speedKts * 0.14 + impactDrive * 0.85) * pJitter;
       this.sprayAges[i] += dt * ageRate;
+
       if (this.sprayAges[i] >= 1.0) {
-        this.sprayAges[i] = 0;
-        const plumeReady = !isPlume || waveImpact > 0.22 || (windPressure > 0.68 && speedKts > 5.8);
-        // Bias heavy-weather plumes toward the weather bow slamming into oncoming seas
-        const side = isPlume ? (Math.random() < 0.72 ? weatherSign : -weatherSign) : (i % 2 === 0 ? 1 : -1);
-        const z = isPlume
-          ? -(stemZ - 0.15) + Math.random() * (1.85 * sprayScale)
-          : -(stemZ - 0.30) + Math.random() * (2.85 * sprayScale);
+        this.sprayAges[i] = Math.random() * 0.38;
+        const deckProb = Math.min(0.95, Math.max(0, (waveImpact - 0.24) * 1.45));
+        const deckReady = isDeckSheet && trueWindSpeedKts > 12.5 && upwindFactor > 0.22 && Math.random() < deckProb;
+        const plumeReady = !isPlume || waveImpact > 0.18 || (trueWindSpeedKts > 14.0 && speedKts > 5.0);
+        const canSpawn = active && (isDeckSheet ? deckReady : plumeReady);
+
+        if (!canSpawn) {
+          this.sprayPositions[i * 3 + 1] = -20;
+          continue;
+        }
+
+        const side = isDeckSheet
+          ? (Math.random() < 0.82 ? weatherSign : -weatherSign)
+          : isPlume
+            ? (Math.random() < 0.74 ? weatherSign : -weatherSign)
+            : (i % 2 === 0 ? 1 : -1);
+
+        const z = isDeckSheet
+          ? -(stemZ - 0.10) + Math.random() * (2.6 * sprayScale)
+          : isPlume
+            ? -(stemZ - 0.15) + Math.random() * (2.4 * sprayScale)
+            : -(stemZ - 0.30) + Math.random() * (2.85 * sprayScale);
         const hb = this.approxBowHalfBeam(z);
         const fifeExtra = rigT === 'fife15mr' ? 0.14 : 0.0;
 
-        // Spawn cleanly OUTSIDE the hull bow flare at the waterline so spray never emerges from the deck
-        this.sprayPositions[i * 3] = side * (hb + fifeExtra + (isPlume ? 0.36 : 0.24) * sprayScale + Math.random() * 0.28 * sprayScale);
-        this.sprayPositions[i * 3 + 1] = active && plumeReady ? (isPlume ? 0.18 + Math.random() * 0.45 * sprayScale : 0.05 + Math.random() * 0.22 * sprayScale) : -20;
+        this.sprayPositions[i * 3] =
+          side * (hb + fifeExtra + (isDeckSheet ? 0.22 : isPlume ? 0.30 : 0.20) * sprayScale + Math.random() * 0.38 * sprayScale);
+        this.sprayPositions[i * 3 + 1] =
+          (isDeckSheet ? 0.45 + Math.random() * 0.75 * sprayScale : isPlume ? 0.18 + Math.random() * 0.50 * sprayScale : 0.05 + Math.random() * 0.22 * sprayScale);
         this.sprayPositions[i * 3 + 2] = z;
 
-        // Fan strictly outward & leeward-aft from bow cutwater
-        const baseOutward = side * ((isPlume ? 2.6 : 1.9) + Math.random() * 2.0) * (0.45 + 0.55 * intensity) * Math.sqrt(sprayScale);
-        const lateralVel = side * Math.max(1.15, Math.abs(baseOutward)) + windDriftX * 0.55;
-        this.sprayVelocities[i * 3] = lateralVel;
-        this.sprayVelocities[i * 3 + 1] = (isPlume
-          ? 1.5 + Math.random() * 1.8 + impactDrive * 1.9 + galeDrive * 0.7
-          : (0.65 + Math.random() * 1.15) * (0.40 + 0.45 * intensity + impactDrive * 0.7)) * Math.sqrt(sprayScale);
-        this.sprayVelocities[i * 3 + 2] = 2.2 + speedKts * 0.48 + impactDrive * 1.8 + Math.max(0, windDriftZ);
+        if (isDeckSheet) {
+          // Organic turbulent bow mist arching over the rail & drifting downwind with air drag
+          const upVel = (2.6 + Math.random() * 3.2 + upwindSlam * 2.2) * Math.sqrt(sprayScale);
+          const sweepX = windDriftX * (1.1 + Math.random() * 0.9) + (Math.random() - 0.5) * 1.8 * Math.sqrt(sprayScale);
+          const sweepZ = 2.8 + speedKts * 0.52 + Math.random() * 2.4 + upwindSlam * 1.8 + Math.max(0.4, windDriftZ);
+          this.sprayVelocities[i * 3] = sweepX;
+          this.sprayVelocities[i * 3 + 1] = upVel;
+          this.sprayVelocities[i * 3 + 2] = sweepZ;
+        } else {
+          // Fan strictly outward & leeward-aft from bow cutwater with natural chaotic spread
+          const baseOutward = side * ((isPlume ? 2.4 : 1.7) + Math.random() * 2.6) * (0.45 + 0.55 * intensity) * Math.sqrt(sprayScale);
+          const lateralVel = side * Math.max(1.0, Math.abs(baseOutward)) + windDriftX * (0.45 + Math.random() * 0.45);
+          this.sprayVelocities[i * 3] = lateralVel;
+          this.sprayVelocities[i * 3 + 1] =
+            (isPlume
+              ? 1.7 + Math.random() * 2.6 + upwindSlam * 2.1 + galeDrive * 0.65
+              : (0.55 + Math.random() * 1.15) * (0.40 + 0.45 * intensity + impactDrive * 0.65)) * Math.sqrt(sprayScale);
+          this.sprayVelocities[i * 3 + 2] = 2.0 + speedKts * 0.46 + Math.random() * 1.6 + upwindSlam * 1.6 + Math.max(0, windDriftZ);
+        }
       } else if (active && this.sprayPositions[i * 3 + 1] > -10) {
         this.sprayPositions[i * 3] += this.sprayVelocities[i * 3] * dt;
         this.sprayPositions[i * 3 + 1] += this.sprayVelocities[i * 3 + 1] * dt;
         this.sprayPositions[i * 3 + 2] += this.sprayVelocities[i * 3 + 2] * dt;
-        this.sprayVelocities[i * 3 + 1] -= 9.81 * dt;
+        // Air drag slows fine droplets into drifting mist instead of ballistic bullets
+        this.sprayVelocities[i * 3] *= dragFactor;
+        this.sprayVelocities[i * 3 + 2] *= dragFactor;
+        this.sprayVelocities[i * 3 + 1] -= (isDeckSheet ? 5.8 : 8.6) * dt;
       } else {
         this.sprayPositions[i * 3 + 1] = -20;
       }

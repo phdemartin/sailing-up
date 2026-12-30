@@ -35,6 +35,7 @@ import { CameraController } from './camera/cameraController';
 import { GamepadController, getGamepadLabels } from './input/gamepad';
 import { SoundEngine } from './audio/soundEngine';
 import { NauticalHud, StartSelection } from './ui/hud';
+import { LensSprayOverlay } from './ui/lensSpray';
 import {
   QualityLevel,
   QualityProfile,
@@ -996,16 +997,22 @@ async function bootstrap() {
     }
   };
 
+  const lensSpray = new LensSprayOverlay(appEl);
+
   const gamepad = new GamepadController({
     onConnectionChange: (connected, family, id) => {
       hud?.setGamepadUiState(gamepad.inputMode, family, connected, id);
       const lbl = getGamepadLabels(family);
-      physics.showToast(
-        connected
-          ? `🎮 ${tr('Manette connectée', 'Controller connected')} (${lbl.familyLabel})`
-          : `🎮 ${tr('Manette déconnectée', 'Controller disconnected')}`,
-        2.8
-      );
+      if (connected) {
+        physics.showToast(
+          gamepad.settings.enabled
+            ? `🎮 ${tr('Manette connectée', 'Controller connected')} (${lbl.familyLabel})`
+            : `🎮 ${tr('Contrôleur détecté (désactivé — cliquez 🎮 pour l’activer)', 'Controller detected (disabled — click 🎮 to enable)')}`,
+          3.4
+        );
+      } else {
+        physics.showToast(`🎮 ${tr('Manette déconnectée', 'Controller disconnected')}`, 2.6);
+      }
     },
     onInputModeChange: (mode, family) => {
       hud?.setGamepadUiState(mode, family, gamepad.connected, gamepad.controllerId);
@@ -1303,6 +1310,8 @@ async function bootstrap() {
     getGamepadSettings: () => gamepad.settings,
     onUpdateGamepadSettings: (patch) => gamepad.updateSettings(patch),
     onTestGamepadRumble: () => gamepad.rumble(0.75, 0.5, 220),
+    onCalibrateGamepadNeutral: () => gamepad.calibrateNeutral(),
+    onResetGamepadCalibration: () => gamepad.resetCalibration(),
   },
   activeBoatId
   );
@@ -1674,7 +1683,7 @@ async function bootstrap() {
       e.preventDefault();
     }
 
-    if (e.repeat && ['KeyO', 'KeyH', 'KeyA', 'KeyM', 'KeyN', 'KeyP', 'KeyI', 'KeyC', 'KeyZ', 'KeyU', 'Space', 'Escape'].includes(code)) {
+    if (e.repeat && ['KeyO', 'KeyH', 'KeyA', 'KeyM', 'KeyN', 'KeyP', 'KeyI', 'KeyC', 'KeyZ', 'KeyU', 'KeyW', 'Space', 'Escape'].includes(code)) {
       return;
     }
 
@@ -1738,6 +1747,14 @@ async function bootstrap() {
       physics.toggleAutopilot();
     } else if (code === 'KeyI') {
       hud.toggleHud();
+    } else if (code === 'KeyW' && !hud.welcomeOpen) {
+      const on = lensSpray.toggleEnabled();
+      physics.showToast(
+        on
+          ? `💦 ${tr('Gouttes sur la caméra activées (W)', 'Camera droplets ON (W)')}`
+          : `🧼 ${tr('Essuie-glace : gouttes caméra désactivées (W)', 'Lens Wiper: camera droplets OFF (W)')}`,
+        2.4
+      );
     }
   });
 
@@ -1952,6 +1969,18 @@ async function bootstrap() {
     );
 
     camCtrl.update(camera, boat.root, s, rawDt, simTime);
+    lensSpray.update({
+      dt: rawDt,
+      helmBlend: camCtrl.getBlend(),
+      waveImpact: s.waveImpact,
+      trueWindSpeedKts: s.trueWindSpeedKts,
+      awaRad: s.apparentWindAngleRad,
+      boatSpeedKts: s.speedKts,
+      storminess: sky.storminess,
+      cloudCover: sky.cloudCoverValue,
+      daylightFactor: sky.daylightFactor,
+      paused: paused || hud.welcomeOpen || hud.chartOpen || hud.multiOpen,
+    });
 
     // Keep ocean swell & shoreline surf locked to steady regional wind so local gusts never rotate/reverse waves
     const seaWindSpeedKts = s.baseWindSpeedKts;
