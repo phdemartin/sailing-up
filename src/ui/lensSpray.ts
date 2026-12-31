@@ -38,7 +38,6 @@ export class LensSprayOverlay {
   private rainAccum = 0;
   private width = 0;
   private height = 0;
-  private dpr = 1;
   private hasDrawn = false;
   private prevWaveImpact = 0;
   public enabled = true;
@@ -60,12 +59,11 @@ export class LensSprayOverlay {
   }
 
   public resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
-    this.canvas.width = Math.max(1, Math.floor(this.width * this.dpr));
-    this.canvas.height = Math.max(1, Math.floor(this.height * this.dpr));
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.canvas.width = Math.max(1, Math.floor(this.width));
+    this.canvas.height = Math.max(1, Math.floor(this.height));
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   public clear() {

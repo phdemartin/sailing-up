@@ -90,6 +90,7 @@ export class TallyHoBoat {
   public boatId: BoatId;
   private readonly isRemote: boolean;
   private modelRoot: THREE.Group | null = null;
+  private hullWaterMask: THREE.Mesh | null = null;
   private modelLoadToken = 0;
 
   private rudderAssembly: THREE.Object3D | null = null;
@@ -282,15 +283,20 @@ export class TallyHoBoat {
     const spec = getBoatSpec(boatId);
     this._colSailDay.setHex(spec.sailTintHex);
     const canvasTex = this.createCanvasSailTexture();
+    const sailRoughTex = this.createSailRoughnessTexture();
     const translucencyTex = this.createSailTranslucencyTexture();
     this.sailBacklightUniforms.uTranslucencyMap.value = translucencyTex;
 
+    // Note: use roughnessMap (never bumpMap) on dynamically reefed/collapsed sail meshes because
+    // Three.js perturbNormalArb() divides by dFdx/dFdy area and produces NaN on zero-area reefed triangles,
+    // which poisons UnrealBloomPass into a giant black rectangle!
     this.sailMaterial = new THREE.MeshStandardMaterial({
       map: canvasTex,
+      roughnessMap: sailRoughTex,
       color: spec.sailTintHex,
       emissive: 0x3b3222,
       emissiveIntensity: 0.04,
-      roughness: 0.88,
+      roughness: 1.0,
       metalness: 0.0,
       side: THREE.DoubleSide,
       shadowSide: THREE.DoubleSide,
@@ -715,6 +721,7 @@ export class TallyHoBoat {
 
     this.modelRoot = model;
     this.hullGroup.add(model);
+    this.rebuildHullWaterMask(boatId);
 
     // Position the warm candlelight stern-lantern PointLight right behind the tall ship's stern lanterns!
     if (this.sternLanternLight) {
@@ -731,6 +738,69 @@ export class TallyHoBoat {
         this.sternLanternLight.intensity = 0;
       }
     }
+  }
+
+  private rebuildHullWaterMask(boatId: BoatId): void {
+    if (this.hullWaterMask) {
+      this.hullGroup.remove(this.hullWaterMask);
+      this.hullWaterMask.geometry.dispose();
+      (this.hullWaterMask.material as THREE.Material).dispose();
+      this.hullWaterMask = null;
+    }
+    const wl = getBoatSpec(boatId).waterline;
+    const n = wl.halfBeams.length;
+    if (n < 2) return;
+
+    // Build a top-facing (FrontSide) invisible depth-only lid strictly tucked inside the 3D hull planking.
+    // Rendered at renderOrder=1 (after opaque boat interior at 0, before ocean at 2):
+    // - Keeps cockpits, cabins & gun decks 100% dry in exact 3D lockstep with heel & pitch
+    // - Backface-culled from underneath lifted bows/sterns so ZERO holes EVER appear in the sea!
+    const maskY = Math.min(wl.freeboardY * 0.48, 2.2);
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const span = wl.bowFwd - wl.sternFwd;
+    // Trim 4% at stem & sternpost so mask never protrudes past narrow overhanging stems
+    const fStart = wl.sternFwd + span * 0.04;
+    const fEnd = wl.bowFwd - span * 0.04;
+
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      const fwd = fStart + (fEnd - fStart) * u;
+      const z = -fwd;
+      // Tuck strictly inside the outer planking (86% width minus small plank-thickness margin)
+      const hb = Math.max(0.04, wl.halfBeams[i] * 0.86 - 0.09);
+      positions.push(-hb, maskY, z); // port (2*i)
+      positions.push(hb, maskY, z);  // stbd (2*i + 1)
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = i * 2;
+      const s0 = i * 2 + 1;
+      const p1 = (i + 1) * 2;
+      const s1 = (i + 1) * 2 + 1;
+      // Counter-clockwise when viewed from +Y (normal pointing straight UP +Y):
+      // Note z decreases as i increases (fwd increases -> z more negative)
+      indices.push(p0, s0, s1);
+      indices.push(p0, s1, p1);
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setIndex(indices);
+    geom.computeVertexNormals();
+
+    const mat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      depthTest: true,
+      side: THREE.FrontSide,
+    });
+    const mask = new THREE.Mesh(geom, mat);
+    mask.name = 'HullWaterDepthMask';
+    mask.renderOrder = 1;
+    mask.castShadow = false;
+    mask.receiveShadow = false;
+    this.hullWaterMask = mask;
+    this.hullGroup.add(mask);
   }
 
   public async switchBoat(boatId: BoatId): Promise<void> {
@@ -892,40 +962,171 @@ export class TallyHoBoat {
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#f4ede0';
+    // Deterministic PRNG for authentic weathered maritime canvas patina
+    let seed = 18051927;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    ctx.fillStyle = '#efe5d2';
     ctx.fillRect(0, 0, w, h);
 
-    // Traditional narrow cotton cloths (~22 panels) with very subtle tone shift & hairline seams
-    const panels = 22;
+    // 1. Traditional narrow sewn flax/cotton cloths (20 panels) with distinct aged tone shifts & stitched double seams
+    const panels = 20;
+    const panelH = h / panels;
     for (let i = 0; i < panels; i++) {
-      const y = (i / panels) * h;
-      const shade = 240 + ((i % 3) - 1) * 2;
-      ctx.fillStyle = `rgb(${shade}, ${shade - 6}, ${shade - 18})`;
-      ctx.fillRect(0, y, w, h / panels);
-      ctx.strokeStyle = 'rgba(148, 132, 108, 0.14)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
+      const y = i * panelH;
+      const jitter = Math.round((rand() - 0.5) * 14);
+      const r = Math.min(248, Math.max(216, 236 + jitter));
+      const g = Math.min(240, Math.max(204, 226 + Math.round(jitter * 0.92)));
+      const b = Math.min(224, Math.max(182, 206 + Math.round(jitter * 0.80)));
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.fillRect(0, y, w, panelH + 1);
+
+      // Subtle per-panel shading gradient (gives each sewn cloth strip slight 3D pillowing)
+      const pg = ctx.createLinearGradient(0, y, 0, y + panelH);
+      pg.addColorStop(0.0, 'rgba(115, 96, 70, 0.12)');
+      pg.addColorStop(0.14, 'rgba(255, 250, 240, 0.04)');
+      pg.addColorStop(0.86, 'rgba(255, 250, 240, 0.0)');
+      pg.addColorStop(1.0, 'rgba(105, 86, 62, 0.15)');
+      ctx.fillStyle = pg;
+      ctx.fillRect(0, y, w, panelH);
+
+      // Crisp overlapped double-stitched seam line
+      ctx.fillStyle = 'rgba(112, 92, 66, 0.34)';
+      ctx.fillRect(0, y - 1.2, w, 2.4);
+      ctx.fillStyle = 'rgba(252, 246, 234, 0.28)';
+      ctx.fillRect(0, y + 1.4, w, 1.0);
     }
 
-    // Delicate reef band & subtle reef points
-    ctx.strokeStyle = 'rgba(145, 126, 98, 0.16)';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.745);
-    ctx.lineTo(w, h * 0.745);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(130, 110, 82, 0.26)';
-    ctx.lineWidth = 1.4;
-    for (let x = 28; x < w - 20; x += 48) {
+    // 2. Organic salt-spray & maritime weathering patina (soft blotches + warmer lower foot weathering)
+    for (let i = 0; i < 65; i++) {
+      const cx = rand() * w;
+      const cy = rand() * h;
+      const rad = 45 + rand() * 140;
+      const dark = rand() < 0.68;
+      const a = 0.025 + rand() * 0.045;
+      const g = ctx.createRadialGradient(cx, cy, rad * 0.1, cx, cy, rad);
+      g.addColorStop(0, dark ? `rgba(126, 106, 78, ${a.toFixed(3)})` : `rgba(252, 248, 238, ${(a * 0.85).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(126, 106, 78, 0)');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.moveTo(x, h * 0.742);
-      ctx.lineTo(x, h * 0.768);
-      ctx.stroke();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fill();
     }
+
+    // Subtle salt/spray darkening near foot & bolt-rope edges
+    const footGrad = ctx.createLinearGradient(0, h * 0.72, 0, h);
+    footGrad.addColorStop(0, 'rgba(110, 92, 68, 0)');
+    footGrad.addColorStop(1, 'rgba(102, 84, 60, 0.16)');
+    ctx.fillStyle = footGrad;
+    ctx.fillRect(0, h * 0.72, w, h * 0.28);
+
+    // 3. Woven flax/cotton linen cross-hatch micro-grain
+    ctx.fillStyle = 'rgba(118, 98, 72, 0.055)';
+    for (let y = 0; y < h; y += 3) {
+      ctx.fillRect(0, y, w, 1);
+    }
+    ctx.fillStyle = 'rgba(118, 98, 72, 0.045)';
+    for (let x = 0; x < w; x += 4) {
+      ctx.fillRect(x, 0, 1, h);
+    }
+
+    // 4. Crisp sculpted diagonal tension creases radiating from clew, tack & head corners (highlight + shadow pairs!)
+    const drawCreaseFan = (ox: number, oy: number, angles: number[], len: number) => {
+      for (const ang of angles) {
+        const ex = ox + Math.cos(ang) * len;
+        const ey = oy + Math.sin(ang) * len;
+        const cpx = (ox + ex) * 0.5 + (rand() - 0.5) * 32;
+        const cpy = (oy + ey) * 0.5 + (rand() - 0.5) * 32;
+        const lw = 5 + rand() * 7;
+
+        // Soft sunlit fold ridge
+        const hg = ctx.createLinearGradient(ox, oy, ex, ey);
+        hg.addColorStop(0, 'rgba(255, 251, 242, 0.22)');
+        hg.addColorStop(0.55, 'rgba(255, 251, 242, 0.09)');
+        hg.addColorStop(1, 'rgba(255, 251, 242, 0)');
+        ctx.strokeStyle = hg;
+        ctx.lineWidth = lw;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ox - 4, oy - 3);
+        ctx.quadraticCurveTo(cpx - 4, cpy - 3, ex - 4, ey - 3);
+        ctx.stroke();
+
+        // Adjacent shadow crease
+        const cg = ctx.createLinearGradient(ox, oy, ex, ey);
+        cg.addColorStop(0, 'rgba(86, 68, 46, 0.19)');
+        cg.addColorStop(0.55, 'rgba(86, 68, 46, 0.08)');
+        cg.addColorStop(1, 'rgba(86, 68, 46, 0)');
+        ctx.strokeStyle = cg;
+        ctx.lineWidth = lw * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.quadraticCurveTo(cpx, cpy, ex, ey);
+        ctx.stroke();
+      }
+    };
+    drawCreaseFan(w, h, [-2.82, -2.62, -2.42, -2.22, -2.02, -1.85], 580);
+    drawCreaseFan(0, h, [-0.40, -0.65, -0.90, -1.15, -1.35], 490);
+    drawCreaseFan(0, 0, [0.38, 0.65, 0.92, 1.20], 450);
+    drawCreaseFan(w, 0, [1.95, 2.25, 2.55, 2.78], 410);
+
+    // 5. Two authentic reinforced horizontal reef bands + dangling dark reef points (garcettes de ris)
+    const reefYs = [h * 0.62, h * 0.785];
+    for (const ry of reefYs) {
+      // Double-thickness stitched canvas reef band
+      ctx.fillStyle = 'rgba(132, 110, 82, 0.22)';
+      ctx.fillRect(0, ry - 5, w, 10);
+      ctx.strokeStyle = 'rgba(96, 78, 54, 0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, ry - 5);
+      ctx.lineTo(w, ry - 5);
+      ctx.moveTo(0, ry + 5);
+      ctx.lineTo(w, ry + 5);
+      ctx.stroke();
+
+      // Dangling reef-point ties (garcettes) + stitched grommet eyelets
+      for (let x = 28; x < w - 20; x += 46) {
+        ctx.fillStyle = 'rgba(72, 56, 38, 0.52)';
+        ctx.beginPath();
+        ctx.arc(x, ry, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        const sway = (rand() - 0.5) * 5;
+        const tieLen = 22 + rand() * 10;
+        ctx.strokeStyle = 'rgba(84, 66, 46, 0.58)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x, ry + 1);
+        ctx.quadraticCurveTo(x + sway * 0.5, ry + tieLen * 0.55, x + sway, ry + tieLen);
+        ctx.stroke();
+      }
+    }
+
+    // 6. Reinforced stitched bolt-rope hems (ralingues) & corner patches
+    ctx.fillStyle = 'rgba(116, 96, 70, 0.24)';
+    ctx.fillRect(0, 0, w, 11);
+    ctx.fillRect(0, h - 12, w, 12);
+    ctx.fillRect(0, 0, 11, h);
+    ctx.fillRect(w - 11, 0, 11, h);
+
+    const drawCornerPatch = (cx: number, cy: number, r: number) => {
+      const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
+      g.addColorStop(0, 'rgba(114, 94, 68, 0.28)');
+      g.addColorStop(0.75, 'rgba(128, 108, 80, 0.14)');
+      g.addColorStop(1, 'rgba(128, 108, 80, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawCornerPatch(0, h, 96);
+    drawCornerPatch(w, h, 96);
+    drawCornerPatch(0, 0, 78);
+    drawCornerPatch(w, 0, 78);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -935,9 +1136,47 @@ export class TallyHoBoat {
     return tex;
   }
 
+  private createSailRoughnessTexture(): THREE.CanvasTexture {
+    // NaN-free PBR roughness map: slightly smoother (0.78) on sunlit cloth panel bellies,
+    // rougher/matte (0.97) along stitched seams, reef bands, creases & weathered hems.
+    const w = 512;
+    const h = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = 'rgb(218, 218, 218)'; // ~0.85 base canvas roughness
+    ctx.fillRect(0, 0, w, h);
+
+    const panels = 20;
+    const panelH = h / panels;
+    for (let i = 0; i < panels; i++) {
+      const y = i * panelH;
+      const pg = ctx.createLinearGradient(0, y, 0, y + panelH);
+      pg.addColorStop(0.0, 'rgb(246, 246, 246)');
+      pg.addColorStop(0.25, 'rgb(206, 206, 206)');
+      pg.addColorStop(0.75, 'rgb(210, 210, 210)');
+      pg.addColorStop(1.0, 'rgb(248, 248, 248)');
+      ctx.fillStyle = pg;
+      ctx.fillRect(0, y, w, panelH);
+    }
+
+    // Matte reef bands
+    ctx.fillStyle = 'rgb(248, 248, 248)';
+    ctx.fillRect(0, h * 0.62 - 3, w, 6);
+    ctx.fillRect(0, h * 0.785 - 3, w, 6);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
   private createSailTranslucencyTexture(): THREE.CanvasTexture {
-    // High-res grayscale transmission mask: bright = single-layer cotton cloth,
-    // gently attenuated = delicate narrow overlapped panel seams, subtle reef band & corner patches.
+    // High-res grayscale transmission mask synchronized with the 20 sewn panels,
+    // 2 reinforced reef bands, reef points, bolt-rope hems & corner patches.
     const w = 1024;
     const h = 1024;
     const canvas = document.createElement('canvas');
@@ -945,52 +1184,54 @@ export class TallyHoBoat {
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#f2f2f2';
+    ctx.fillStyle = '#efefef';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle per-cloth density variation + hairline double-layer overlapped seams (matching real backlit cotton sails)
-    const panels = 22;
+    const panels = 20;
+    const panelH = h / panels;
     for (let i = 0; i < panels; i++) {
-      const y = (i / panels) * h;
-      const v = 238 + ((i % 3) - 1) * 5;
+      const y = i * panelH;
+      const v = 234 + ((i % 3) - 1) * 7;
       ctx.fillStyle = `rgb(${v}, ${v}, ${v})`;
-      ctx.fillRect(0, y, w, h / panels);
+      ctx.fillRect(0, y, w, panelH);
 
-      // Delicate narrow overlapped seam (~2.2px on 1024px = ~22% transmission dip, subtle & refined)
-      ctx.fillStyle = 'rgba(148, 148, 148, 0.50)';
-      ctx.fillRect(0, y - 1.1, w, 2.2);
+      // Double-layer overlapped seam attenuates backlight visibly like real stitched flax sails
+      ctx.fillStyle = 'rgba(118, 118, 118, 0.62)';
+      ctx.fillRect(0, y - 1.5, w, 3.0);
     }
 
-    // Subtle reinforced reef band + delicate reef points
-    ctx.fillStyle = 'rgba(150, 150, 150, 0.42)';
-    ctx.fillRect(0, h * 0.743, w, 4.5);
-    for (let x = 28; x < w - 20; x += 48) {
-      ctx.fillStyle = 'rgba(122, 122, 122, 0.48)';
-      ctx.fillRect(x - 1.0, h * 0.740, 2.0, 22);
+    // Two reinforced reef bands + reef points
+    for (const ry of [h * 0.62, h * 0.785]) {
+      ctx.fillStyle = 'rgba(122, 122, 122, 0.56)';
+      ctx.fillRect(0, ry - 4.5, w, 9.0);
+      for (let x = 28; x < w - 20; x += 46) {
+        ctx.fillStyle = 'rgba(95, 95, 95, 0.58)';
+        ctx.fillRect(x - 1.2, ry - 1, 2.4, 24);
+      }
     }
 
     // Narrow perimeter tabling / bolt-rope hems
-    ctx.fillStyle = 'rgba(155, 155, 155, 0.36)';
-    ctx.fillRect(0, 0, w, 9);
-    ctx.fillRect(0, h - 10, w, 10);
-    ctx.fillRect(0, 0, 9, h);
-    ctx.fillRect(w - 9, 0, 9, h);
+    ctx.fillStyle = 'rgba(130, 130, 130, 0.48)';
+    ctx.fillRect(0, 0, w, 11);
+    ctx.fillRect(0, h - 12, w, 12);
+    ctx.fillRect(0, 0, 11, h);
+    ctx.fillRect(w - 11, 0, 11, h);
 
-    // Soft corner reinforcement patches (tack, clew, head, peak)
+    // Corner reinforcement patches (tack, clew, head, peak)
     const drawCornerPatch = (cx: number, cy: number, r: number) => {
       const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
-      g.addColorStop(0, 'rgba(135, 135, 135, 0.48)');
-      g.addColorStop(0.65, 'rgba(160, 160, 160, 0.26)');
-      g.addColorStop(1, 'rgba(242, 242, 242, 0.0)');
+      g.addColorStop(0, 'rgba(110, 110, 110, 0.58)');
+      g.addColorStop(0.65, 'rgba(145, 145, 145, 0.30)');
+      g.addColorStop(1, 'rgba(240, 240, 240, 0.0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
     };
-    drawCornerPatch(0, h, 88);
-    drawCornerPatch(w, h, 88);
-    drawCornerPatch(0, 0, 72);
-    drawCornerPatch(w, 0, 72);
+    drawCornerPatch(0, h, 96);
+    drawCornerPatch(w, h, 96);
+    drawCornerPatch(0, 0, 78);
+    drawCornerPatch(w, 0, 78);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.ClampToEdgeWrapping;

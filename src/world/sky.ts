@@ -752,8 +752,10 @@ export class SkyAtmosphere {
               cloudFinal = mix(horizCol, cloudFinal, 0.35 + 0.65 * distAerial);
               col = mix(col, cloudFinal, cloudAlpha);
 
-              // Volumetric Crepuscular Rays ("God Rays") slicing diagonally out from broken cloud gaps!
-              float rayWindow = smoothstep(0.08, 0.28, uLowCloud) * (1.0 - smoothstep(0.86, 0.99, uLowCloud));
+              // Volumetric Crepuscular Rays ("God Rays") slicing diagonally ONLY through broken cloud gaps (never through solid storm/overcast!)
+              float rayWindow = smoothstep(0.08, 0.28, uLowCloud)
+                * (1.0 - smoothstep(0.68, 0.85, uCloudCover))
+                * (1.0 - smoothstep(0.18, 0.48, uStorminess));
               if (rayWindow > 0.01 && sunVis > 0.02 && sunDot > 0.22 && uSunDir.y > 0.01) {
                 // Unit vector around the sun in the sky tangent plane — ZERO atan(0,0) NaN & ZERO branch cut!
                 vec3 sRef = abs(uSunDir.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
@@ -790,11 +792,12 @@ export class SkyAtmosphere {
                             + fbm3(rayUnit * 6.2 + vec2(-2.1, 3.7)) * 0.38;
                 float crispShafts = smoothstep(0.36, 0.76, beams);
 
-                // Radial falloff from sun cone, strongest streaming downward below the cloud deck!
-                float cone = pow(clamp((sunDot - 0.22) / 0.78, 0.0, 1.0), 1.35);
-                float belowCloudBoost = mix(1.25, 0.35, cloudAlpha);
-                float downwardBias = 0.65 + 0.55 * smoothstep(uSunDir.y + 0.08, uSunDir.y - 0.18, dir.y);
-                float shaftStr = (0.35 + 0.65 * raySum) * crispShafts * cone * rayWindow * sunVis * belowCloudBoost * downwardBias * (1.0 - uStorminess * 0.52) * (0.58 + 0.55 * uTwilight);
+                // Radial falloff from sun cone, strongest streaming downward through real gaps in broken clouds!
+                float gapStrength = smoothstep(0.10, 0.52, raySum);
+                float cone = pow(clamp((sunDot - 0.22) / 0.78, 0.0, 1.0), 1.45);
+                float belowCloudBoost = mix(1.25, 0.25, cloudAlpha);
+                float downwardBias = 0.55 + 0.65 * smoothstep(uSunDir.y + 0.08, uSunDir.y - 0.18, dir.y);
+                float shaftStr = gapStrength * crispShafts * cone * rayWindow * sunVis * belowCloudBoost * downwardBias * (0.58 + 0.55 * uTwilight);
                 vec3 rayCol = mix(uSunColor, vec3(1.0, 0.92, 0.74), 0.38);
                 col += rayCol * shaftStr;
               }

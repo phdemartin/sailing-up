@@ -34,6 +34,21 @@ export interface BoatPolarProfile {
   minPointingDeg: number;
 }
 
+export interface HullWaterlineProfile {
+  /** Aft waterline exit in local forward meters (negative) */
+  sternFwd: number;
+  /** Forward waterline stem entry in local forward meters (positive) */
+  bowFwd: number;
+  /** Maximum waterline half-beam (meters) */
+  maxHalfBeam: number;
+  /** 16 evenly spaced exact waterline half-beams (meters) from sternFwd (0) to bowFwd (15) */
+  halfBeams: number[];
+  /** Depth below waterline to depress ocean vertices inside the hull cavity (meters) */
+  interiorDepth: number;
+  /** Freeboard ceiling above waterline for interior ocean fragment discard (meters) */
+  freeboardY: number;
+}
+
 export interface BoatSpec {
   id: BoatId;
   boatClass: BoatClassId;
@@ -50,6 +65,7 @@ export interface BoatSpec {
   sailTintHex: number;
   hullAccentHex: string;
   polars: BoatPolarProfile;
+  waterline: HullWaterlineProfile;
 }
 
 export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
@@ -83,6 +99,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       helmRate: 5.2,
       minPointingDeg: 32,
     },
+    waterline: {
+      sternFwd: -7.19,
+      bowFwd: 7.26,
+      maxHalfBeam: 1.74,
+      halfBeams: [0.59, 1.01, 1.30, 1.39, 1.62, 1.64, 1.74, 1.71, 1.73, 1.72, 1.65, 1.45, 1.26, 0.97, 0.59, 0.22],
+      interiorDepth: 1.35,
+      freeboardY: 1.10,
+    },
   },
   'la-goleta': {
     id: 'la-goleta',
@@ -114,6 +138,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       helmRate: 4.0,
       minPointingDeg: 37,
     },
+    waterline: {
+      sternFwd: -7.19,
+      bowFwd: 7.25,
+      maxHalfBeam: 1.71,
+      halfBeams: [0.59, 1.01, 1.30, 1.39, 1.62, 1.64, 1.65, 1.66, 1.65, 1.65, 1.65, 1.45, 1.26, 0.97, 0.59, 0.22],
+      interiorDepth: 1.35,
+      freeboardY: 1.10,
+    },
   },
   'johanna-lucretia': {
     id: 'johanna-lucretia',
@@ -127,7 +159,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'Chantier Rhoose (Gand)',
     taglineFr: 'Coque noire & pavois gris · Hunier carré & voile d’étai · Mer du Nord 1945',
     taglineEn: 'Black hull & pale bulwarks · Square fore-topsail & fisherman · Ghent 1945',
-    modelUrl: './models/johanna_lucretia.glb?v=8',
+    modelUrl: './models/johanna_lucretia.glb?v=9',
     sailTintHex: 0xf6ebd4,
     hullAccentHex: '#cbd5e1',
     polars: {
@@ -145,6 +177,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       helmRate: 2.7,
       minPointingDeg: 40,
     },
+    waterline: {
+      sternFwd: -6.83,
+      bowFwd: 7.78,
+      maxHalfBeam: 1.73,
+      halfBeams: [0.22, 0.82, 1.18, 1.41, 1.58, 1.65, 1.69, 1.72, 1.73, 1.72, 1.57, 1.47, 1.17, 0.83, 0.35, 0.10],
+      interiorDepth: 1.40,
+      freeboardY: 1.25,
+    },
   },
   'la-belle-poule': {
     id: 'la-belle-poule',
@@ -158,7 +198,7 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
     designer: 'Chantiers de Normandie (Fécamp)',
     taglineFr: 'Coque blanche & roufs acajou · Goélette école de la Marine Nationale (1932)',
     taglineEn: 'Pure white hull & mahogany deckhouses · Iconic 1932 French Navy topsail schooner',
-    modelUrl: './models/la_belle_poule.glb?v=9',
+    modelUrl: './models/la_belle_poule.glb?v=10',
     sailTintHex: 0xfdfcf7,
     hullAccentHex: '#ffffff',
     polars: {
@@ -175,6 +215,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       yawInertia: 1.75,
       helmRate: 2.9,
       minPointingDeg: 39,
+    },
+    waterline: {
+      sternFwd: -6.83,
+      bowFwd: 7.78,
+      maxHalfBeam: 1.73,
+      halfBeams: [0.23, 0.81, 1.15, 1.40, 1.58, 1.65, 1.69, 1.72, 1.73, 1.72, 1.57, 1.47, 1.17, 0.83, 0.35, 0.10],
+      interiorDepth: 1.40,
+      freeboardY: 1.25,
     },
   },
   'jolie-brise': {
@@ -207,6 +255,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       helmRate: 5.2,
       minPointingDeg: 32,
     },
+    waterline: {
+      sternFwd: -7.19,
+      bowFwd: 7.25,
+      maxHalfBeam: 1.71,
+      halfBeams: [0.59, 1.01, 1.30, 1.39, 1.62, 1.64, 1.65, 1.66, 1.65, 1.65, 1.65, 1.45, 1.26, 0.97, 0.59, 0.22],
+      interiorDepth: 1.35,
+      freeboardY: 1.10,
+    },
   },
   tuiga: {
     id: 'tuiga',
@@ -237,6 +293,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       yawInertia: 0.92,
       helmRate: 5.0,
       minPointingDeg: 29,
+    },
+    waterline: {
+      sternFwd: -8.29,
+      bowFwd: 8.04,
+      maxHalfBeam: 1.42,
+      halfBeams: [0.17, 0.56, 0.76, 0.99, 1.13, 1.32, 1.40, 1.42, 1.40, 1.35, 1.26, 1.01, 0.77, 0.51, 0.24, 0.03],
+      interiorDepth: 1.05,
+      freeboardY: 0.90,
     },
   },
   'lady-anne': {
@@ -269,6 +333,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       helmRate: 4.9,
       minPointingDeg: 29,
     },
+    waterline: {
+      sternFwd: -8.29,
+      bowFwd: 8.04,
+      maxHalfBeam: 1.42,
+      halfBeams: [0.17, 0.56, 0.76, 0.99, 1.13, 1.32, 1.40, 1.42, 1.40, 1.35, 1.26, 1.01, 0.77, 0.51, 0.24, 0.03],
+      interiorDepth: 1.05,
+      freeboardY: 0.90,
+    },
   },
   'pen-duick': {
     id: 'pen-duick',
@@ -299,6 +371,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       yawInertia: 0.78,
       helmRate: 6.0,
       minPointingDeg: 28,
+    },
+    waterline: {
+      sternFwd: -8.29,
+      bowFwd: 8.04,
+      maxHalfBeam: 1.42,
+      halfBeams: [0.17, 0.56, 0.76, 0.99, 1.13, 1.32, 1.40, 1.42, 1.40, 1.35, 1.26, 1.01, 0.77, 0.51, 0.24, 0.03],
+      interiorDepth: 1.05,
+      freeboardY: 0.90,
     },
   },
   duyfken: {
@@ -331,6 +411,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       helmRate: 1.65,
       minPointingDeg: 60,
     },
+    waterline: {
+      sternFwd: -9.22,
+      bowFwd: 7.95,
+      maxHalfBeam: 2.90,
+      halfBeams: [1.21, 1.81, 2.21, 2.44, 2.60, 2.72, 2.81, 2.87, 2.90, 2.90, 2.88, 2.78, 2.60, 2.32, 1.94, 1.23],
+      interiorDepth: 2.20,
+      freeboardY: 2.80,
+    },
   },
   hermione: {
     id: 'hermione',
@@ -362,6 +450,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       helmRate: 0.95,
       minPointingDeg: 54,
     },
+    waterline: {
+      sternFwd: -23.23,
+      bowFwd: 20.85,
+      maxHalfBeam: 5.74,
+      halfBeams: [2.55, 3.83, 4.47, 4.83, 5.03, 5.42, 5.60, 5.71, 5.74, 5.74, 5.65, 5.40, 4.99, 4.62, 3.75, 2.10],
+      interiorDepth: 4.50,
+      freeboardY: 5.20,
+    },
   },
   victory: {
     id: 'victory',
@@ -392,6 +488,14 @@ export const BOAT_CATALOG: Record<BoatId, BoatSpec> = {
       yawInertia: 7.40,
       helmRate: 0.72,
       minPointingDeg: 58,
+    },
+    waterline: {
+      sternFwd: -27.27,
+      bowFwd: 28.22,
+      maxHalfBeam: 7.68,
+      halfBeams: [6.21, 6.60, 6.92, 7.18, 7.38, 7.57, 7.65, 7.68, 7.68, 7.66, 7.57, 7.29, 6.92, 6.35, 5.45, 3.85],
+      interiorDepth: 6.20,
+      freeboardY: 8.40,
     },
   },
 };

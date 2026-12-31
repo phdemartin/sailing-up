@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WORLD_HALF_SIZE } from './terrainData';
 import { createOceanFoamTexture, createOceanNormalTexture } from './oceanTextures';
 import { QualityProfile } from '../graphicsQuality';
+import type { HullWaterlineProfile } from '../boat/boatCatalog';
 
 export interface WaveSample {
   height: number;
@@ -228,6 +229,7 @@ export class OceanMesh {
   private isFifeBoat = false;
   private boatLenScale = 1.0;
   private boatBeamScale = 1.0;
+  private hullSternFwd = -7.43;
   private isFreshwater = false;
   private mobileFast = false;
   private sunLightRef: THREE.DirectionalLight | null = null;
@@ -301,6 +303,12 @@ export class OceanMesh {
         uBoatSpeedKts: { value: 0 },
         uIsFifeBoat: { value: 0 },
         uBoatScale: { value: new THREE.Vector2(1.0, 1.0) },
+        uHullBounds: { value: new THREE.Vector4(-7.43, 7.39, 1.91, 1.35) },
+        uHullFreeboard: { value: 1.15 },
+        uHullProf0: { value: new THREE.Vector4(1.01, 1.35, 1.53, 1.61) },
+        uHullProf1: { value: new THREE.Vector4(1.74, 1.81, 1.89, 1.91) },
+        uHullProf2: { value: new THREE.Vector4(1.90, 1.89, 1.83, 1.66) },
+        uHullProf3: { value: new THREE.Vector4(1.47, 1.17, 0.81, 0.37) },
         uTotalDist: { value: 0 },
         uRemoteBoatCount: { value: 0 },
         uRemoteBoatsPosSpd: { value: this.remoteBoatPosSpd },
@@ -325,6 +333,12 @@ export class OceanMesh {
         uniform float uBoatSpeedKts;
         uniform float uIsFifeBoat;
         uniform vec2 uBoatScale;
+        uniform vec4 uHullBounds;
+        uniform float uHullFreeboard;
+        uniform vec4 uHullProf0;
+        uniform vec4 uHullProf1;
+        uniform vec4 uHullProf2;
+        uniform vec4 uHullProf3;
         uniform float uTotalDist;
         uniform float uRemoteBoatCount;
         uniform vec4 uRemoteBoatsPosSpd[${MAX_REMOTE_WAKES}];
@@ -395,6 +409,22 @@ export class OceanMesh {
           tangentZ += vec3(q * dir.x * dir.y * wa * dHoriz, dir.y * wa * dVert, q * dir.y * dir.y * wa * dHoriz);
         }
 
+        // Fast branchless analytical waterline half-beam conforming to each vessel's exact stern, bow & beam
+        float evalExactHalfBeam(float fwd) {
+          float sternF = uHullBounds.x;
+          float bowF = uHullBounds.y;
+          if (fwd <= sternF || fwd >= bowF) return 0.0;
+          float u = (fwd - sternF) / max(1.0, bowF - sternF);
+          float maxHb = uHullBounds.z;
+          float sternHb = uHullProf0.x;
+          if (u < 0.52) {
+            return mix(sternHb, maxHb, pow(sin((u / 0.52) * 1.5707963), 0.78));
+          }
+          float uBow = (u - 0.52) / 0.48;
+          return maxHb * pow(max(0.0, 1.0 - pow(uBow, 1.95)), 0.68);
+        }
+
+        // Legacy generic half-beam curve used for remote multiplayer boats
         float evalHullHalfBeam(float fwd) {
           if (fwd < -7.2 || fwd > 7.5) return 0.0;
           float bt = clamp((fwd + 7.13) / 14.53, 0.0, 1.0);
@@ -411,57 +441,71 @@ export class OceanMesh {
           ridgeMask = 0.0;
           turbMask = 0.0;
 
+          float sternF = uHullBounds.x;
+          float bowF = uHullBounds.y;
+          float hullSpan = max(10.0, bowF - sternF);
+          float lenScale = max(1.0, hullSpan / 14.8);
+          float beamScale = max(0.85, uHullBounds.z / 1.91);
+          float maxWakeR = min(145.0, max(95.0, hullSpan * 2.4));
+
           float dBoat = length(p - uBoatPos.xz);
-          if (dBoat <= 95.0) {
+          if (dBoat <= maxWakeR) {
             vec2 right = vec2(-uBoatFwd.y, uBoatFwd.x);
             vec2 rel = p - uBoatPos.xz;
             float fwd = dot(rel, uBoatFwd);
             float side = abs(dot(rel, right));
 
-            // 1. Speed-accurate hull displacement pressure field (bow wave + Bernoulli trough + stern quarter)
+            // 1. Speed-accurate hull displacement pressure field conforming to the EXACT 3D hull waterline!
             float speedKts = uBoatSpeedKts;
             float speedMs = speedKts * 0.514444;
             float froudeE = clamp(pow(max(0.0, speedKts - 0.35) / 5.8, 1.42), 0.0, 1.85);
             float foamSpdScale = smoothstep(1.8, 5.8, speedKts);
+            float dispScale = pow(max(1.0, beamScale), 0.52);
 
-            float fwdS = fwd / max(1.0, uBoatScale.x);
-            float sideS = side / max(1.0, uBoatScale.y);
-            float dispScale = pow(max(1.0, uBoatScale.y), 0.55);
-
-            if (froudeE > 0.004 && fwdS > -15.0 && fwdS < 11.5) {
-              float hullEndFade = smoothstep(-14.5, -9.8, fwdS) * smoothstep(11.2, 9.0, fwdS);
-              float isFife = step(0.5, uIsFifeBoat);
-              float bowTipFwd = mix(7.30, 8.65, isFife);
-              float hbRaw = evalHullHalfBeam(clamp(fwdS * mix(1.0, 0.84, isFife), -7.1, 7.35));
-              float hb = hbRaw * mix(1.0, 0.78, isFife);
-              float hullLambda = clamp(6.2831853 * speedMs * speedMs / 9.81, 2.0, 15.5);
+            float aftLimit = sternF - hullSpan * 0.55;
+            float bowLimit = bowF + hullSpan * 0.28;
+            if (froudeE > 0.004 && fwd > aftLimit && fwd < bowLimit) {
+              float hullEndFade = smoothstep(aftLimit, sternF - hullSpan * 0.16, fwd)
+                                * smoothstep(bowLimit, bowF + hullSpan * 0.10, fwd);
+              float hbExact = evalExactHalfBeam(clamp(fwd, sternF, bowF));
+              float hb = fwd < sternF ? uHullProf0.x * smoothstep(aftLimit, sternF, fwd) : hbExact;
+              float hullLambda = clamp(6.2831853 * speedMs * speedMs / 9.81, 2.0, 15.5) * pow(lenScale, 0.45);
               float kHull = 6.2831853 / hullLambda;
 
-              // Primary curved bow crest ("bone in her teeth") peeling naturally off stem along a continuous curve to the stern
-              float aftFromBow = max(0.0, bowTipFwd - fwdS);
-              float crestTrack = hb + 0.12 + pow(aftFromBow, 1.14) * 0.25;
-              float distBow = sideS - crestTrack;
-              float bowWidth = 0.72 + 0.15 * aftFromBow;
+              // Primary curved bow crest ("bone in her teeth") peeling strictly AT the cutwater stem & bow cheeks (never ahead of the bow!)
+              float bowCut = bowF - 0.35 * lenScale;
+              float aftFromBow = max(0.0, bowCut - fwd);
+              float aftNorm = aftFromBow / lenScale;
+              float crestTrack = hb + 0.10 * beamScale + pow(aftNorm, 1.14) * 0.26 * beamScale;
+              float distBow = (side - crestTrack) / beamScale;
+              float bowWidth = 0.62 + 0.15 * aftNorm;
               float primaryBow = exp(-(distBow * distBow) / (bowWidth * bowWidth))
-                               * smoothstep(bowTipFwd + 1.05, bowTipFwd - 0.35, fwdS) * exp(-aftFromBow * 0.115);
+                               * smoothstep(bowCut + 0.22 * lenScale, bowCut - 0.80 * lenScale, fwd) * exp(-aftNorm * 0.115);
 
               // Secondary bow shoulder diverging ripple outside primary crest
-              float secPhase = (aftFromBow * 0.55 + max(0.0, distBow) * 0.85) * kHull;
+              float secPhase = (aftFromBow * 0.55 + max(0.0, side - crestTrack) * 0.85) * kHull;
               float secBow = cos(secPhase) * exp(-max(0.0, distBow) * 0.42)
-                           * smoothstep(bowTipFwd + 0.5, bowTipFwd - 2.1, fwdS) * smoothstep(-0.3, 1.6, distBow) * exp(-aftFromBow * 0.15) * 0.32;
+                           * smoothstep(bowCut - 0.10 * lenScale, bowCut - 2.1 * lenScale, fwd) * smoothstep(-0.3, 1.6, distBow) * exp(-aftNorm * 0.15) * 0.32;
 
-              // Midships Bernoulli drawdown trough where water accelerates past beam (smooth continuous curve!)
-              float outDist = max(0.0, sideS - hb);
-              float bernoulli = exp(-outDist * outDist * 0.42)
-                              * smoothstep(-5.8, -1.8, fwdS) * smoothstep(5.4, 1.4, fwdS) * exp(-outDist * 0.30);
+              // Midships Bernoulli drawdown trough hugging the EXACT beam waterline curve
+              float outDist = max(0.0, side - hb) / beamScale;
+              float midU = clamp((fwd - sternF) / hullSpan, 0.0, 1.0);
+              float midEnv = smoothstep(0.08, 0.36, midU) * smoothstep(0.92, 0.62, midU);
+              float bernoulli = exp(-outDist * outDist * 0.42) * midEnv * exp(-outDist * 0.30);
 
-              // Stern quarter wave crest rejoining cleanly right above the rudderpost / waterline exit
-              float sternCenterFwd = mix(6.9, 7.4, isFife);
-              float sternDist = length(vec2((fwdS + sternCenterFwd) * 0.60, sideS - mix(0.75, 0.62, isFife)));
-              float sternLift = exp(-sternDist * sternDist * 0.30);
+              // Stern quarter wave crest rejoining cleanly right at the EXACT stern waterline exit
+              float sternHb = max(0.55, uHullProf0.x * 0.65);
+              float sternDist = length(vec2((fwd - sternF) / (1.65 * lenScale), (side - sternHb) / max(0.8, beamScale)));
+              float sternLift = exp(-sternDist * sternDist * 0.34);
 
-              wakeH += (0.40 * primaryBow + 0.24 * secBow - 0.14 * bernoulli + 0.18 * sternLift) * froudeE * dispScale * hullEndFade;
-              ridgeMask = max(ridgeMask, primaryBow * foamSpdScale * min(1.45, dispScale) * hullEndFade);
+              // Exclude interior displacement spike strictly inside the hull cavity
+              float outsideHull = smoothstep(max(0.0, hb - 0.45 * beamScale), hb + 0.12 * beamScale, side)
+                                + smoothstep(sternF + 0.2 * lenScale, sternF - 0.4 * lenScale, fwd)
+                                + smoothstep(bowF - 0.2 * lenScale, bowF + 0.4 * lenScale, fwd);
+              outsideHull = clamp(outsideHull, 0.0, 1.0);
+
+              wakeH += (0.40 * primaryBow + 0.24 * secBow - 0.14 * bernoulli + 0.18 * sternLift) * froudeE * dispScale * hullEndFade * outsideHull;
+              ridgeMask = max(ridgeMask, primaryBow * foamSpdScale * min(1.45, dispScale) * hullEndFade * outsideHull);
             }
 
             // 2. Continuous segment-projected Froude Kelvin V-Wake & Transverse Stern Waves along uWake[32]
@@ -669,13 +713,15 @@ export class OceanMesh {
           vBreakerFace = clamp((crestComp * 0.78 + frontFaceSteep * 1.05) * (0.55 + 0.45 * galeT) * windFactor, 0.0, 1.0);
           vCrestHeight = disp.y;
 
-          // Add 3D bow wave & Kelvin V-wake displacement + slope perturbation
+          // Add 3D bow wave & Kelvin V-wake displacement + slope perturbation at the ACTUAL displaced water position
+          // (p + disp.xz) so Gerstner horizontal swell drift NEVER shifts the bow wave 1.5-2m ahead of the stem!
+          vec2 pWake = p + disp.xz;
           float wH = 0.0, wRidge = 0.0, wTurb = 0.0;
-          evalWakeHeight(p, wH, wRidge, wTurb);
+          evalWakeHeight(pWake, wH, wRidge, wTurb);
           if (abs(wH) > 0.001) {
             float wHx, wHz, d1, d2;
-            evalWakeHeight(p + vec2(0.35, 0.0), wHx, d1, d2);
-            evalWakeHeight(p + vec2(0.0, 0.35), wHz, d1, d2);
+            evalWakeHeight(pWake + vec2(0.35, 0.0), wHx, d1, d2);
+            evalWakeHeight(pWake + vec2(0.0, 0.35), wHz, d1, d2);
             disp.y += wH;
             tx.y += (wHx - wH) / 0.35;
             tz.y += (wHz - wH) / 0.35;
@@ -683,31 +729,8 @@ export class OceanMesh {
 
           vec3 finalWorld = worldBase.xyz + disp;
 
-          // Cap ocean vertices strictly INSIDE each yacht's recessed cockpit & cabin interior well below the sole
-          // (must stay strictly inside the hull & never pull down the exterior waterline!)
-          vec2 boatRight = vec2(-uBoatFwd.y, uBoatFwd.x);
-          vec2 relBoat = finalWorld.xz - uBoatPos.xz;
-          float bFwd = dot(relBoat, uBoatFwd);
-          float bSide = abs(dot(relBoat, boatRight));
-          if (uIsFifeBoat < 0.5) {
-            if (bFwd > -6.45 && bFwd < 0.95) {
-              float bt = clamp((bFwd + 7.13) / 14.53, 0.0, 1.0);
-              float hb = 1.24 + (1.955 - 1.24) * pow(sin(min(1.0, bt / 0.54) * 1.5707963), 0.85);
-              float maxWellHalf = mix(min(0.86, hb * 0.66), min(hb - 0.24, 1.28), smoothstep(-4.15, -3.75, bFwd));
-              float inInterior = 1.0 - smoothstep(maxWellHalf * 0.72, maxWellHalf, bSide);
-              float endFade = smoothstep(-6.45, -6.10, bFwd) * (1.0 - smoothstep(0.60, 0.95, bFwd));
-              float soleCapY = mix(uBoatPos.y - 0.15, uBoatPos.y - 1.15, smoothstep(-4.15, -3.75, bFwd));
-              float cappedY = min(finalWorld.y, soleCapY);
-              finalWorld.y = mix(finalWorld.y, cappedY, inInterior * endFade);
-            }
-          } else if (bFwd > -6.20 && bFwd < -4.15) {
-            // Fife 15mR cockpit grating sits high at +0.58m above WL: only cap extreme crests inside the narrow cockpit
-            // at +0.34m so the exterior waterline & bow-to-stern wave curve remain 100% smooth with zero steps!
-            float inCockpit = 1.0 - smoothstep(0.32, 0.55, bSide);
-            float endFade = smoothstep(-6.20, -5.80, bFwd) * (1.0 - smoothstep(-4.50, -4.15, bFwd));
-            float cappedY = min(finalWorld.y, uBoatPos.y + 0.34);
-            finalWorld.y = mix(finalWorld.y, cappedY, inCockpit * endFade);
-          }
+          // Ocean surface stays 100% continuous outside the hull (zero 2D cutout holes under lifted bows/sterns!).
+          // Interior hull dryness is handled with millimeter 3D precision by the hardware depth-mask in TallyHoBoat.
 
           for (int rb = 0; rb < ${MAX_REMOTE_WAKES}; rb++) {
             if (float(rb) >= uRemoteBoatCount) break;
@@ -782,6 +805,13 @@ export class OceanMesh {
         uniform float uBoatSpeedNorm;
         uniform float uBoatSpeedKts;
         uniform float uIsFifeBoat;
+        uniform vec2 uBoatScale;
+        uniform vec4 uHullBounds;
+        uniform float uHullFreeboard;
+        uniform vec4 uHullProf0;
+        uniform vec4 uHullProf1;
+        uniform vec4 uHullProf2;
+        uniform vec4 uHullProf3;
         uniform float uRemoteBoatCount;
         uniform vec4 uRemoteBoatsPosSpd[${MAX_REMOTE_WAKES}];
         uniform vec2 uRemoteBoatsFwd[${MAX_REMOTE_WAKES}];
@@ -968,6 +998,22 @@ export class OceanMesh {
           return v / 0.945;
         }
 
+        // Fast branchless analytical waterline half-beam for the player's vessel (zero per-pixel branch loops!)
+        float evalExactFragHalfBeam(float fwd) {
+          float sternF = uHullBounds.x;
+          float bowF = uHullBounds.y;
+          if (fwd <= sternF || fwd >= bowF) return 0.0;
+          float u = (fwd - sternF) / max(1.0, bowF - sternF);
+          float maxHb = uHullBounds.z;
+          float sternHb = uHullProf0.x;
+          if (u < 0.52) {
+            return mix(sternHb, maxHb, pow(sin((u / 0.52) * 1.5707963), 0.78));
+          }
+          float uBow = (u - 0.52) / 0.48;
+          return maxHb * pow(max(0.0, 1.0 - pow(uBow, 1.95)), 0.68);
+        }
+
+        // Legacy generic half-beam curve used for remote multiplayer boats
         float evalFragHalfBeam(float fwd) {
           if (fwd <= -7.2 || fwd >= 7.5) return 0.0;
           float bt = clamp((fwd + 7.13) / 14.53, 0.0, 1.0);
@@ -979,40 +1025,21 @@ export class OceanMesh {
         }
 
         void main() {
-          // Compute local hull waterline coordinates for interior water check & hull contact foam collar
+          // Compute exact local hull waterline coordinates for ALL 11 vessels
           vec2 boatRight = vec2(-uBoatFwd.y, uBoatFwd.x);
           vec2 relBoat = vWorldPos.xz - uBoatPos.xz;
           float bFwd = dot(relBoat, uBoatFwd);
           float bSide = abs(dot(relBoat, boatRight));
-          float boatHalfBeam = evalFragHalfBeam(bFwd);
-          // Discard fragments strictly inside the open cockpit & cabin interior well
-          if (uIsFifeBoat < 0.5) {
-            if (bFwd > -6.32 && bFwd < 0.78 && vWorldPos.y > uBoatPos.y - 1.25) {
-              float halfLimit = bFwd < -4.02 ? min(0.84, boatHalfBeam * 0.65) : min(boatHalfBeam - 0.24, 1.24);
-              if (bSide < halfLimit) {
-                discard;
-              }
-            }
-          } else {
-            // Fife 15mR: narrow centerline-only discards well inside the wineglass waterline (~1.05m half-beam)
-            // 1) Open companionway cabin interior (strictly <= 0.44m from centerline: never reaches exterior hull!)
-            if (bFwd > -4.22 && bFwd < -1.35 && bSide < 0.44 && vWorldPos.y > uBoatPos.y - 0.95) {
-              discard;
-            }
-            // 2) Raised cockpit grating well (+0.58m above WL)
-            if (bFwd > -6.22 && bFwd <= -4.18 && bSide < 0.54 && vWorldPos.y > uBoatPos.y + 0.18) {
-              discard;
-            }
-            // 3) Aft counter deck surface only (above +0.52m so exterior waterline is NEVER notched!)
-            if (bFwd > -10.15 && bFwd <= -6.22) {
-              float uC = clamp((-6.22 - bFwd) / 3.93, 0.0, 1.0);
-              float counterHalf = mix(0.22, 0.96, 1.0 - uC);
-              float counterDeckY = uBoatPos.y + 0.52 + 0.24 * uC;
-              if (bSide < counterHalf && vWorldPos.y > counterDeckY) {
-                discard;
-              }
-            }
-          }
+          float sternF = uHullBounds.x;
+          float bowF = uHullBounds.y;
+          float hullSpan = max(10.0, bowF - sternF);
+          float hullLenScale = max(1.0, hullSpan / 14.8);
+          float hullBeamScale = max(0.85, uHullBounds.z / 1.91);
+          float boatHalfBeam = evalExactFragHalfBeam(bFwd);
+
+          // Ocean fragments remain 100% intact right up to the curved 3D hull planking (ZERO holes under pitched bows/sterns!).
+          // Hardware Z-buffer masking (TallyHoBoat hullWaterMask at renderOrder=1 vs ocean at renderOrder=2) keeps
+          // every cockpit, cabin, and gun deck 100% dry in exact 3D lockstep with hull heel and pitch.
           for (int rb = 0; rb < ${MAX_REMOTE_WAKES}; rb++) {
             if (float(rb) >= uRemoteBoatCount) break;
             vec4 rps = uRemoteBoatsPosSpd[rb];
@@ -1041,24 +1068,33 @@ export class OceanMesh {
           vec3 sN = sampleSpectralNormals(vWorldPos.xz, camDist, windNorm, vShelter);
           vec3 N = normalize(vNormal + vec3(sN.x, 0.0, sN.z));
 
-          // Analytical sub-pixel glassy bow, diverging V-ripples & continuous stern wake ripples
-          if (uBoatSpeedKts > 0.35 && camDist < 125.0 && bFwd > -32.0 && bFwd < 9.5 && bSide < 14.0) {
+          // Analytical sub-pixel glassy bow, diverging V-ripples & continuous stern wake ripples (EXACT hull-conforming!)
+          float ripCamMax = min(145.0, max(115.0, hullSpan * 2.6));
+          if (uBoatSpeedKts > 0.35 && camDist < ripCamMax && bFwd > sternF - hullSpan * 1.1 && bFwd < bowF + hullSpan * 0.22 && bSide < uHullBounds.z + hullSpan * 0.55) {
             float slowRippleVis = smoothstep(0.35, 2.4, uBoatSpeedKts) * (1.0 - smoothstep(9.0, 14.0, uBoatSpeedKts) * 0.20);
             float hbRef = max(0.08, boatHalfBeam);
             float outDist = max(0.0, bSide - hbRef);
-            float bowCurve = bSide - (hbRef + 0.10 + pow(max(0.0, 7.35 - bFwd), 1.14) * 0.28);
-            float ripplePhase = bowCurve * 5.2 - max(0.0, 7.35 - bFwd) * 0.55;
-            float bowRipEnv = exp(-bowCurve * bowCurve * 0.85) * smoothstep(8.2, 6.8, bFwd) * smoothstep(-16.0, -2.0, bFwd) * smoothstep(0.0, 0.25, outDist + 0.15);
+            float bowCutF = bowF - 0.35 * hullLenScale;
+            float aftFromBow = max(0.0, bowCutF - bFwd);
+            float aftNorm = aftFromBow / hullLenScale;
+            float bowCurve = (bSide - (hbRef + 0.08 * hullBeamScale + pow(aftNorm, 1.14) * 0.28 * hullBeamScale)) / hullBeamScale;
+            float ripplePhase = bowCurve * 5.2 - aftNorm * 0.55;
+            float bowRipEnv = exp(-bowCurve * bowCurve * 0.85)
+                            * smoothstep(bowCutF + 0.20 * hullLenScale, bowCutF - 0.80 * hullLenScale, bFwd)
+                            * smoothstep(sternF - hullSpan * 0.6, sternF + hullSpan * 0.3, bFwd)
+                            * smoothstep(0.0, 0.25 * hullBeamScale, outDist + 0.15 * hullBeamScale);
             float dRip = -sin(ripplePhase) * bowRipEnv * slowRippleVis * 0.46;
             float sgnSide = dot(relBoat, boatRight) >= 0.0 ? 1.0 : -1.0;
             vec2 ripGrad = (boatRight * sgnSide * 0.92 - uBoatFwd * 0.38) * dRip;
 
-            // Smooth continuous stern transverse & diverging ripples immediately aft of the transom
-            if (bFwd < -5.8) {
-              float sternDist = max(0.0, -6.2 - bFwd);
-              float sVis = smoothstep(0.45, 3.4, uBoatSpeedKts) * exp(-sternDist * 0.072);
-              float kS = clamp(6.0 - uBoatSpeedKts * 0.42, 1.8, 5.2);
-              float cone = 1.0 - smoothstep(0.8 + sternDist * 0.34, 1.5 + sternDist * 0.42, bSide);
+            // Smooth continuous stern transverse & diverging ripples immediately aft of the EXACT transom exit
+            if (bFwd < sternF + 0.4 * hullLenScale) {
+              float sternDist = max(0.0, sternF - bFwd);
+              float sternDistN = sternDist / hullLenScale;
+              float sVis = smoothstep(0.45, 3.4, uBoatSpeedKts) * exp(-sternDistN * 0.072);
+              float kS = clamp(6.0 - uBoatSpeedKts * 0.42, 1.8, 5.2) / pow(hullLenScale, 0.45);
+              float sternHalf = max(0.8, uHullProf0.x);
+              float cone = 1.0 - smoothstep(sternHalf + sternDist * 0.34, sternHalf + 0.7 * hullBeamScale + sternDist * 0.42, bSide);
               float dStern = -sin(sternDist * kS) * cone * sVis * 0.30;
               ripGrad += -uBoatFwd * dStern;
             }
@@ -1191,8 +1227,8 @@ export class OceanMesh {
             vec2 shRel = shWorld - uBoatPos.xz;
             float shFwd = dot(shRel, uBoatFwd);
             float shSide = abs(dot(shRel, boatRight));
-            float shLen = 7.4 + depthPos * 0.14;
-            float shBeam = 1.95 + depthPos * 0.12;
+            float shLen = hullSpan * 0.5 + depthPos * 0.14;
+            float shBeam = uHullBounds.z + depthPos * 0.12;
             float shNorm = sqrt((shFwd / shLen) * (shFwd / shLen) + (shSide / shBeam) * (shSide / shBeam));
             hullBedShadow = (1.0 - smoothstep(0.62, 1.18, shNorm)) * smoothstep(1.25, 2.2, depthPos) * smoothstep(mix(8.0, 14.5, uTropical), 3.0, depthPos);
           }
@@ -1381,29 +1417,29 @@ export class OceanMesh {
             float szS = mix(0.18, 0.32, beaufortAmt) * (0.46 + 0.80 * s3 * s3);
             float spotSmall = smoothstep(szS, szS * 0.14, shapeS - (foamLace - 0.46) * 0.22) * lifeS;
 
-            // Normalize crest height by LOCAL sea-state amplitude (including shelter) so sheltered channels like The Solent still get lively whitecaps in strong winds!
-            float localWaveScale = max(0.22, uWindSpeed * 0.055 * (0.30 + 0.70 * vShelter));
+            // Normalize crest height by LOCAL sea-state amplitude (including shelter) so sheltered channels & open sea both get lively whitecaps!
+            float localWaveScale = max(0.22, uWindSpeed * 0.048 * (0.30 + 0.70 * vShelter));
             float peakHeightNorm = vCrestHeight / localWaveScale;
-            float nearCrestGate = smoothstep(0.22, 0.62, peakHeightNorm);
-            float nearAtten = mix(0.45, 1.0, smoothstep(55.0, 220.0, camDist));
-            float crestWeight = mix(nearCrestGate * nearAtten, 1.0, smoothstep(95.0, 290.0, camDist));
+            float nearCrestGate = smoothstep(0.12, 0.48, peakHeightNorm);
+            float nearAtten = mix(0.78, 1.0, smoothstep(45.0, 180.0, camDist));
+            float crestWeight = mix(nearCrestGate * nearAtten, 1.0, smoothstep(85.0, 260.0, camDist));
             float horizonFade = 1.0 - smoothstep(1000.0, 3000.0, camDist);
-            whiteHorseSpots = max(spotLarge, max(spotMed * 0.92, spotSmall * 0.86)) * crestWeight * horizonFade;
+            whiteHorseSpots = max(spotLarge, max(spotMed * 0.94, spotSmall * 0.88)) * crestWeight * horizonFade;
           }
 
-          // PHYSICALLY-BASED 3D SPILLING BREAKERS (active > 22 kts, keeping 0-22 kts untouched & photorealistic!):
+          // PHYSICALLY-BASED 3D SPILLING BREAKERS (active from fresh Force 5-6 >= 18 kts!)
           // 1) Forward-surging frothy cascade (V_orb > C: advects slightly faster than wave down the steep leeward front face, never flat blobs!)
           // 2) Slow-drifting lacy foam trail left behind on the crest & rear slope as bubbles dissolve
-          float breakWind = smoothstep(22.0, 36.0, uWindSpeed) * (0.35 + 0.65 * vShelter) * mix(1.0, 0.5, uFreshwater);
+          float breakWind = smoothstep(18.0, 32.0, uWindSpeed) * (0.35 + 0.65 * vShelter) * mix(1.0, 0.5, uFreshwater);
           float activeBreak = 0.0;
           float dissolveTrail = 0.0;
           if (breakWind > 0.01) {
             // True 3D wave face orientation relative to wave propagation (+uWindTravelDir):
             // > 0 = steep forward/leeward face pitching DOWN toward trough; < 0 = windward back slope behind crest
             float leewardSlope = dot(vNormal.xz, uWindTravelDir);
-            float crestNorm = vCrestHeight / max(0.22, uWindSpeed * 0.054 * (0.30 + 0.70 * vShelter));
-            float onForwardFace = smoothstep(0.06, 0.68, crestNorm);
-            float onCrestTop = smoothstep(0.28, 0.85, crestNorm);
+            float crestNorm = vCrestHeight / max(0.22, uWindSpeed * 0.046 * (0.30 + 0.70 * vShelter));
+            float onForwardFace = smoothstep(0.02, 0.56, crestNorm);
+            float onCrestTop = smoothstep(0.20, 0.75, crestNorm);
 
             // Warp coordinates with fine foam lace so edges are ALWAYS ragged frothy bubbles (NEVER smooth snow-blobs!)
             vec2 lacyWarp = vec2((foamLace - 0.5) * 2.8, (foamCore - 0.5) * 2.4);
@@ -1414,27 +1450,27 @@ export class OceanMesh {
             vec2 surgeUv = vec2((fcB.x - 15.2 * uTime) * 0.036, fcB.y * 0.032);
             vec2 surgeUv2 = vec2((fcB.x - 16.4 * uTime) * 0.068 + 5.7, fcB.y * 0.075 - 3.1);
             float surgeNoise = oceanSnoise(surgeUv) * 0.58 + oceanSnoise(surgeUv2) * 0.42;
-            float surgeGate = smoothstep(mix(0.68, 0.50, breakWind), mix(0.88, 0.76, breakWind), surgeNoise);
+            float surgeGate = smoothstep(mix(0.60, 0.42, breakWind), mix(0.84, 0.70, breakWind), surgeNoise);
 
             // 1. FORWARD CASCADING FOAM LIP: bright frothy whitewater surging DOWN the steep forward face!
             // Strictly multiplied by frothy foam texture so it NEVER turns into flat solid snow patches!
-            float forwardFaceMask = smoothstep(0.05, 0.24, leewardSlope) * onForwardFace;
+            float forwardFaceMask = smoothstep(0.03, 0.20, leewardSlope) * onForwardFace;
             // Taper narrower as it slides lower down the front face toward the trough
-            float taperMask = smoothstep(mix(0.45, 0.15, crestNorm), 0.78, surgeNoise);
-            float frothyBreak = smoothstep(0.26, 0.76, foamCore * 0.68 + foamLace * 0.52);
-            activeBreak = clamp(forwardFaceMask * surgeGate * taperMask * frothyBreak * breakWind * 1.35, 0.0, 0.94);
+            float taperMask = smoothstep(mix(0.38, 0.12, crestNorm), 0.74, surgeNoise);
+            float frothyBreak = smoothstep(0.22, 0.72, foamCore * 0.70 + foamLace * 0.55);
+            activeBreak = clamp(forwardFaceMask * surgeGate * taperMask * frothyBreak * breakWind * 1.65, 0.0, 0.96);
 
             // 2. SLOW-DRIFTING LACY TRAIL STRETCHING BACK BEHIND THE CREST (~1.8 m/s drift -> visibly trails behind the wave!)
             vec2 trailUv = vec2((fcB.x - 1.8 * uTime) * 0.024, fcB.y * 0.065);
             float trailNoise = oceanSnoise(trailUv);
-            float trailGate = smoothstep(0.46, 0.78, trailNoise);
-            float behindCrest = smoothstep(0.10, -0.05, leewardSlope) * onCrestTop;
-            float trailFade = behindCrest * trailGate * smoothstep(0.38, 0.84, laceDetail * 0.82 + foamLace * 0.36);
+            float trailGate = smoothstep(0.42, 0.74, trailNoise);
+            float behindCrest = smoothstep(0.12, -0.04, leewardSlope) * onCrestTop;
+            float trailFade = behindCrest * trailGate * smoothstep(0.34, 0.80, laceDetail * 0.82 + foamLace * 0.38);
 
             // 3. WIND-SHEARED FILAMENTS streaming fore & aft off breaking crests
-            float crestFilaments = onForwardFace * surgeGate * pow(laceDetail, 1.75)
-              * smoothstep(0.38, 0.80, texture2D(uFoamMap, vec2(fCoord.x * 0.022 - uRippleDrift * 0.32, fCoord.y * 0.19 + fSample1.r * 0.24)).r);
-            dissolveTrail = clamp((trailFade * 0.48 + crestFilaments * 0.52) * breakWind, 0.0, 0.72);
+            float crestFilaments = onForwardFace * surgeGate * pow(laceDetail, 1.65)
+              * smoothstep(0.34, 0.76, texture2D(uFoamMap, vec2(fCoord.x * 0.022 - uRippleDrift * 0.32, fCoord.y * 0.19 + fSample1.r * 0.24)).r);
+            dissolveTrail = clamp((trailFade * 0.58 + crestFilaments * 0.60) * breakWind, 0.0, 0.82);
 
             // Subtle localized turquoise aeration strictly beneath the forward spilling cascade
             float localAer = clamp((activeBreak * 0.24 + trailFade * 0.08) * (1.0 - smoothstep(140.0, 420.0, camDist)), 0.0, 0.15);
@@ -1481,7 +1517,9 @@ export class OceanMesh {
           float rockZone = (1.0 - smoothstep(-0.3, 2.6, organicDepth)) * smoothstep(0.24, 0.70, fragRockSlope);
           if (uHasRefraction > 0.5 && fragDepth < 22.0 && vShelter > 0.22 && camDist < 1100.0 && vClipPos.w > 0.05) {
             // Exclude the player's own hull so sailing right beside a cliff doesn't trigger rock foam on the boat
-            float notOwnHull = smoothstep(boatHalfBeam + 1.5, boatHalfBeam + 4.5, bSide) + smoothstep(8.0, 12.0, abs(bFwd));
+            float notOwnHull = smoothstep(boatHalfBeam + 1.5 * hullBeamScale, boatHalfBeam + 4.5 * hullBeamScale, bSide)
+                             + smoothstep(bowF + 0.6 * hullLenScale, bowF + 4.5 * hullLenScale, bFwd)
+                             + smoothstep(sternF - 0.6 * hullLenScale, sternF - 4.5 * hullLenScale, bFwd);
             notOwnHull = clamp(notOwnHull, 0.0, 1.0);
             float invDist = 1.0 / max(vViewDepth * 0.92, 5.0);
             vec2 aspectScale = vec2(0.56, 1.0);
@@ -1533,25 +1571,34 @@ export class OceanMesh {
           float cliffBreaker = rockZone * swellImpact * rockLace * (0.50 + 0.50 * vShelter) * mix(0.55, 1.38, smoothstep(4.0, 28.0, uWindSpeed));
           float shoreFoam = clamp(max(beachSurf, cliffBreaker * 1.15) * mix(1.0, 0.25, uFreshwater), 0.0, 0.98);
 
-          // Hull-waterline contact foam collar + per-pixel bow moustache + Kelvin V-wake + stern lacy foam
+          // Hull-waterline contact foam collar + per-pixel bow moustache + Kelvin V-wake + stern lacy foam (EXACT hull-conforming!)
           float roughWakeBoost = 1.0 + 0.34 * galeFrag;
           float pixelBowMoustache = 0.0;
-          if (boatHalfBeam > 0.1 && camDist < 180.0 && bFwd > -9.5 && bFwd < 8.5 && bSide < 12.0) {
-            float aftBow = max(0.0, 7.35 - bFwd);
-            float bowTrack = boatHalfBeam + 0.14 + pow(aftBow, 1.15) * 0.28;
-            float bowDist = bSide - bowTrack;
-            float bowW = 0.42 + 0.10 * aftBow;
-            float bowEnv = exp(-(bowDist * bowDist) / (bowW * bowW)) * smoothstep(8.1, 6.9, bFwd) * exp(-aftBow * 0.12);
+          float foamCamMax = min(195.0, max(160.0, hullSpan * 3.2));
+          if (camDist < foamCamMax && bFwd > sternF - hullSpan * 0.35 && bFwd < bowF + hullSpan * 0.05 && bSide < uHullBounds.z + hullSpan * 0.72) {
+            float hbM = bFwd >= sternF ? boatHalfBeam : uHullProf0.x * smoothstep(sternF - hullSpan * 0.35, sternF, bFwd);
+            float bowCutM = bowF - 0.35 * hullLenScale;
+            float aftBow = max(0.0, bowCutM - bFwd);
+            float aftBowN = aftBow / hullLenScale;
+            float bowTrack = hbM + 0.10 * hullBeamScale + pow(aftBowN, 1.15) * 0.28 * hullBeamScale;
+            float bowDist = (bSide - bowTrack) / hullBeamScale;
+            float bowW = 0.38 + 0.10 * aftBowN;
+            float bowEnv = exp(-(bowDist * bowDist) / (bowW * bowW))
+                         * smoothstep(bowCutM + 0.18 * hullLenScale, bowCutM - 0.75 * hullLenScale, bFwd)
+                         * exp(-aftBowN * 0.12);
             pixelBowMoustache = bowEnv * smoothstep(1.8, 5.6, uBoatSpeedKts);
           }
           float combinedRidge = max(vWakeRidge, pixelBowMoustache * 1.15);
           float bowKelvinFoam = smoothstep(0.15, 0.62, combinedRidge * (0.65 + 0.95 * foamLace) * roughWakeBoost) * (0.50 + 0.50 * foamCore);
           float sternLaceFoam = smoothstep(0.16, 0.68, vWakeTurbulence * (0.62 + 0.95 * foamLace) * roughWakeBoost) * 0.92;
           float hullContactFoam = 0.0;
-          if (boatHalfBeam > 0.1 && camDist < 180.0) {
-            float hullEdgeDist = abs(bSide - boatHalfBeam);
-            float hullBand = exp(-hullEdgeDist * hullEdgeDist * 10.5) * smoothstep(-7.15, -6.4, bFwd) * smoothstep(7.48, 6.8, bFwd);
-            float cutwaterWeight = smoothstep(3.5, 7.2, bFwd);
+          if (boatHalfBeam > 0.1 && camDist < foamCamMax) {
+            float collarW = clamp(0.32 * pow(hullBeamScale, 0.55), 0.28, 0.78);
+            float hullEdgeDist = abs(bSide - boatHalfBeam) / collarW;
+            float hullBand = exp(-hullEdgeDist * hullEdgeDist * 1.15)
+                           * smoothstep(sternF, sternF + 0.65 * hullLenScale, bFwd)
+                           * smoothstep(bowF - 0.15 * hullLenScale, bowF - 0.85 * hullLenScale, bFwd);
+            float cutwaterWeight = smoothstep(bowF - hullSpan * 0.28, bowF - hullSpan * 0.03, bFwd);
             float slowBowCollar = smoothstep(1.2, 3.8, uBoatSpeedKts) * (0.42 + 0.58 * cutwaterWeight) * 0.78;
             float fastHullCollar = smoothstep(3.4, 7.2, uBoatSpeedKts) * (0.58 + 0.42 * cutwaterWeight) * 1.0;
             float waveSlapCollar = smoothstep(14.0, 28.0, uWindSpeed) * vShelter * 0.34;
@@ -1648,11 +1695,13 @@ export class OceanMesh {
           vec3 color = mix(waterBody, reflColor * mix(1.0, 0.90, sunWaterShadow * 0.65), clamp(fresnel * fresnelWeight, 0.03, mix(0.88, 0.64, roughSea)));
 
           // Hull-waterline contact shadow (ambient occlusion beneath flared bow, counter stern & topsides)
-          if (camDist < 180.0 && bFwd > -8.0 && bFwd < 8.4) {
-            float hullSpanShadow = smoothstep(-7.8, -6.6, bFwd) * smoothstep(8.2, 6.9, bFwd);
-            float sideDistAO = max(0.0, bSide - boatHalfBeam);
+          if (camDist < foamCamMax && bFwd > sternF - 0.8 * hullLenScale && bFwd < bowF + 1.0 * hullLenScale) {
+            float hullSpanShadow = smoothstep(sternF - 0.6 * hullLenScale, sternF + 0.6 * hullLenScale, bFwd)
+                                 * smoothstep(bowF + 0.8 * hullLenScale, bowF - 0.5 * hullLenScale, bFwd);
+            float sideDistAO = max(0.0, bSide - boatHalfBeam) / max(1.0, pow(hullBeamScale, 0.6));
             float proxAO = exp(-sideDistAO * sideDistAO * 2.4) * hullSpanShadow;
-            float overhangBoost = smoothstep(4.2, 7.2, bFwd) + smoothstep(-4.4, -7.2, bFwd);
+            float overhangBoost = smoothstep(bowF - hullSpan * 0.22, bowF, bFwd)
+                                + smoothstep(sternF + hullSpan * 0.22, sternF, bFwd);
             float aoAmt = clamp(proxAO * (0.20 + 0.12 * overhangBoost), 0.0, 0.34);
             color *= (1.0 - aoAmt);
           }
@@ -1690,8 +1739,8 @@ export class OceanMesh {
           float sunLum = dot(uSunColor, vec3(0.299, 0.587, 0.114));
           vec3 softSunTint = mix(uSunColor, vec3(sunLum), 0.38);
           float sunLitMask = (1.0 - sunWaterShadow * 0.88) * sunClear * sunAboveHoriz * (0.18 + 0.82 * waveFaceSun);
-          float sunHeightBright = mix(0.46, 1.0, smoothstep(0.01, 0.28, uSunDir.y));
-          vec3 dayFoamLight = (overheadSky * 0.56 + softSunTint * 0.62 * sunLitMask) * sunHeightBright * overcastDim;
+          float sunHeightBright = mix(0.66, 1.0, smoothstep(0.01, 0.26, uSunDir.y));
+          vec3 dayFoamLight = (overheadSky * 0.64 + softSunTint * 0.64 * sunLitMask) * sunHeightBright * overcastDim;
           float middayWhite = smoothstep(0.18, 0.42, uSunDir.y) * (1.0 - uCloudCover * 0.65) * (1.0 - sunWaterShadow * 0.78) * (0.25 + 0.75 * waveFaceSun);
           dayFoamLight = mix(dayFoamLight, vec3(0.94) * overcastDim, middayWhite * 0.40);
           // Subtle midnight-blue/silver wake at night + silky radial Gaussian stern-lantern halo wrapping softly around the aft quarters
@@ -1736,6 +1785,7 @@ export class OceanMesh {
 
     this.mesh = new THREE.Mesh(geom, this.material);
     this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
     this.isFreshwater = isFreshwater;
     this.mesh.onBeforeRender = () => {
       const sl = this.sunLightRef;
@@ -1962,7 +2012,7 @@ export class OceanMesh {
 
     const fwdX = Math.sin(boatHeading);
     const fwdZ = -Math.cos(boatHeading);
-    const sternOffset = (this.isFifeBoat ? 6.55 : 6.2) * this.boatLenScale;
+    const sternOffset = Math.max(2.0, -this.hullSternFwd - 0.35);
     const sternX = boatX - fwdX * sternOffset;
     const sternZ = boatZ - fwdZ * sternOffset;
 
@@ -2106,6 +2156,18 @@ export class OceanMesh {
       this.remoteBoatScale[i].set(b.lenScale ?? 1.0, b.beamScale ?? 1.0);
     }
     u.uRemoteBoatCount.value = count;
+  }
+
+  public setHullProfile(profile: HullWaterlineProfile): void {
+    this.hullSternFwd = profile.sternFwd;
+    const u = this.material.uniforms;
+    u.uHullBounds.value.set(profile.sternFwd, profile.bowFwd, profile.maxHalfBeam, profile.interiorDepth);
+    u.uHullFreeboard.value = profile.freeboardY;
+    const hb = profile.halfBeams;
+    u.uHullProf0.value.set(hb[0] ?? 1.0, hb[1] ?? 1.2, hb[2] ?? 1.4, hb[3] ?? 1.6);
+    u.uHullProf1.value.set(hb[4] ?? 1.7, hb[5] ?? 1.8, hb[6] ?? 1.9, hb[7] ?? 1.9);
+    u.uHullProf2.value.set(hb[8] ?? 1.9, hb[9] ?? 1.8, hb[10] ?? 1.7, hb[11] ?? 1.6);
+    u.uHullProf3.value.set(hb[12] ?? 1.4, hb[13] ?? 1.1, hb[14] ?? 0.8, hb[15] ?? 0.35);
   }
 
   public setBoatClass(isFife: boolean, lenScale = 1.0, beamScale = 1.0): void {

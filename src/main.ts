@@ -36,6 +36,7 @@ import { GamepadController, getGamepadLabels } from './input/gamepad';
 import { SoundEngine } from './audio/soundEngine';
 import { NauticalHud, StartSelection } from './ui/hud';
 import { LensSprayOverlay } from './ui/lensSpray';
+import { LensFlareOverlay } from './ui/lensFlare';
 import {
   QualityLevel,
   QualityProfile,
@@ -424,10 +425,12 @@ async function bootstrap() {
     Boolean(activeCfg.isTropical)
   );
   const syncOceanBoatScale = (bId: BoatId) => {
-    const r = getBoatSpec(bId).rigType;
+    const spec = getBoatSpec(bId);
+    const r = spec.rigType;
     const lenS = bId === 'victory' ? 3.92 : r === 'frigate_3m' ? 2.95 : r === 'dutch_jacht' ? 1.26 : 1.0;
     const beamS = bId === 'victory' ? 4.02 : r === 'frigate_3m' ? 2.75 : r === 'dutch_jacht' ? 1.42 : 1.0;
     ocean.setBoatClass(r === 'fife15mr', lenS, beamS);
+    ocean.setHullProfile(spec.waterline);
     const shadowHalf = bId === 'victory' ? 74 : r === 'frigate_3m' ? 56 : r === 'dutch_jacht' ? 36 : 28;
     const shadowFocusY = bId === 'victory' ? 16 : r === 'frigate_3m' ? 12 : r === 'dutch_jacht' ? 7 : 4.5;
     sky.setShadowFrustum(shadowHalf, shadowFocusY);
@@ -513,7 +516,7 @@ async function bootstrap() {
       sky.setShadowMapSize(profile.shadowMapSize);
     }
     ocean.setQuality(profile);
-    sky.setCloudQualitySteps(isMobileDevice ? (level === 'hd' ? 8 : 5) : level === 'hd' ? 14 : level === 'med' ? 9 : 5);
+    sky.setCloudQualitySteps(isMobileDevice ? (level === 'hd' ? 8 : 5) : level === 'hd' ? 10 : level === 'med' ? 8 : 5);
     archipelago.setQuality(profile);
     planarReflection.setSize(profile.planarReflectionSize);
     rebuildPostProcessing(profile);
@@ -997,7 +1000,12 @@ async function bootstrap() {
     }
   };
 
+  const lensFlare = new LensFlareOverlay(appEl);
   const lensSpray = new LensSprayOverlay(appEl);
+  window.addEventListener('resize', () => {
+    lensFlare.resize();
+    lensSpray.resize();
+  });
 
   const gamepad = new GamepadController({
     onConnectionChange: (connected, family, id) => {
@@ -1771,6 +1779,9 @@ async function bootstrap() {
   let prevGroundWarn = 0;
   let fpsAccum = 0;
   let fpsFrames = 0;
+  let renderFrameIdx = 0;
+  let lastReflOk = false;
+  let lastRefrOk = false;
   let hasRenderedWelcomeFrame = false;
 
   function frame() {
@@ -1789,7 +1800,8 @@ async function bootstrap() {
       chartSteerGraceUntil = performance.now() + 650;
     }
     wasChartOpen = hud.chartOpen;
-    const rawDt = Math.min(0.05, Math.max(0.001, now - lastTime));
+    const frameDt = Math.max(0.001, now - lastTime);
+    const rawDt = Math.min(0.08, frameDt);
     lastTime = now;
     const activeDt = paused || hud.welcomeOpen || (hud.chartOpen && !multiplayer.isInRoom()) ? 0 : rawDt;
     simTime += activeDt;
@@ -2039,6 +2051,17 @@ async function bootstrap() {
     }
 
     sky.update(simTime, camera.position, boat.root.position);
+    lensFlare.update({
+      dt: rawDt,
+      camera,
+      sunDir: sky.sunDir,
+      sunColor: sky.sunColor,
+      daylightFactor: sky.daylightFactor,
+      cloudCover: sky.cloudCoverValue,
+      storminess: sky.storminess,
+      boatRoot: boat.root,
+      paused: hud.welcomeOpen || hud.chartOpen || hud.multiOpen,
+    });
     const sunClear = 1.0 - Math.max(0, Math.min(1, (sky.cloudCoverValue - 0.2) / 0.72)) * 0.85;
     boat.setSunLighting(sky.sunDir, sky.sunColor, sky.daylightFactor * sunClear);
     ocean.update(
@@ -2102,34 +2125,44 @@ async function bootstrap() {
     hud.update(s, camCtrl.mode, simTime, regattaSnap, regattaStandings);
 
     const sprayObj = boat.getSprayObject();
+    renderFrameIdx++;
 
-    if (planarReflection.isEnabled()) {
-      const reflOk = planarReflection.render(renderer, scene, camera, ocean.mesh, [
-        ...(sprayObj ? [sprayObj] : []),
-        ...archipelago.getReflectionHideObjects(),
-      ]);
-      ocean.setReflection(planarReflection.getTexture(), planarReflection.textureMatrix, reflOk);
-    } else {
-      ocean.setReflection(null, null, false);
-    }
-
+    // Interleave planar reflection (even frames) & underwater refraction (odd frames) so the GPU
+    // never pays for 4 full 3D scene passes on the same frame — huge FPS boost with zero visual loss!
     const nearFastnet =
       activeMapId === 'fastnet' &&
       Math.hypot(s.x - FASTNET_ROCK_POS.x, s.z - FASTNET_ROCK_POS.z) < 950;
-    const needRefraction = s.depthUnderKeel < 65.0 || s.baseWindSpeedKts < 24.0 || nearFastnet;
+    const needRefraction = s.depthUnderKeel < 45.0 || s.baseWindSpeedKts < 18.0 || nearFastnet;
+
+    if (planarReflection.isEnabled()) {
+      if (!lastReflOk || !needRefraction || (renderFrameIdx & 1) === 0) {
+        lastReflOk = planarReflection.render(renderer, scene, camera, ocean.mesh, [
+          ...(sprayObj ? [sprayObj] : []),
+          ...archipelago.getReflectionHideObjects(),
+        ]);
+      }
+      ocean.setReflection(planarReflection.getTexture(), planarReflection.textureMatrix, lastReflOk);
+    } else {
+      lastReflOk = false;
+      ocean.setReflection(null, null, false);
+    }
+
     if (waterRefraction.isEnabled() && needRefraction) {
-      const refrOk = waterRefraction.render(renderer, scene, camera, ocean.mesh, [
-        ...(sprayObj ? [sprayObj] : []),
-        ...archipelago.getRefractionHideObjects(),
-      ]);
+      if (!lastRefrOk || !planarReflection.isEnabled() || (renderFrameIdx & 1) === 1) {
+        lastRefrOk = waterRefraction.render(renderer, scene, camera, ocean.mesh, [
+          ...(sprayObj ? [sprayObj] : []),
+          ...archipelago.getRefractionHideObjects(),
+        ]);
+      }
       ocean.setRefraction(
         waterRefraction.getColorTexture(),
         waterRefraction.getDepthTexture(),
         camera.near,
         camera.far,
-        refrOk
+        lastRefrOk
       );
     } else {
+      lastRefrOk = false;
       ocean.setRefraction(null, null, camera.near, camera.far, false);
     }
 
@@ -2139,7 +2172,7 @@ async function bootstrap() {
       renderer.render(scene, camera);
     }
 
-    fpsAccum += rawDt;
+    fpsAccum += frameDt;
     fpsFrames++;
     if (fpsAccum >= 0.45) {
       hud.setFps(Math.round(fpsFrames / fpsAccum));

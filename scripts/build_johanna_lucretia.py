@@ -435,20 +435,44 @@ def build_jl_hull(mats, stern_style: str = "counter"):
     # Stempost oak timber & bow cutwater knee
     cy.add_bar("JLStemPost", (0.0, 7.55, 0.02), (0.0, JL_Y_MAX + 0.05, jl_sheer_z(JL_Y_MAX) + jl_bulwark_h(JL_Y_MAX) - 0.02), 0.11, 0.095, mats["rubbing_dark"], segments=10)
 
-    # Quarter nameboards on both aft quarters
+    # Quarter nameboards conforming cleanly to the curved aft bulwark on both port & starboard sides
+    nb_segs = 12
+    y_aft_nb = -6.50
+    y_fwd_nb = -4.65
+    nb_h = 0.24
     for side in (-1, 1):
-        ny = -5.65
-        hb = jl_half_beam(ny, stern_style=stern_style)
-        sz = jl_sheer_z(ny)
-        bh = jl_bulwark_h(ny)
-        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(side * (hb + 0.025), ny, sz + bh * 0.52))
-        nb = bpy.context.active_object
-        nb.name = f"JLNameboard_{side}"
-        nb.scale = (1.85, 0.24, 1.0)
-        yaw = -0.17 * side
-        nb.rotation_euler = (math.pi * 0.5, 0.0, (math.pi * 0.5 if side > 0 else -math.pi * 0.5) + yaw)
-        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        bm_nb = bmesh.new()
+        uv_layer = bm_nb.loops.layers.uv.new("UVMap")
+        bot_verts = []
+        top_verts = []
+        for s in range(nb_segs + 1):
+            t = s / nb_segs
+            # Starboard (+1): bow on left (u=0) -> stern on right (u=1)
+            # Port (-1): stern on left (u=0) -> bow on right (u=1)
+            y_pos = (y_fwd_nb + (y_aft_nb - y_fwd_nb) * t) if side > 0 else (y_aft_nb + (y_fwd_nb - y_aft_nb) * t)
+            hb = jl_half_beam(y_pos, stern_style=stern_style)
+            sz = jl_sheer_z(y_pos)
+            bh = jl_bulwark_h(y_pos)
+            zc = sz + bh * 0.52
+            x_out = side * (hb + 0.028)
+            bot_verts.append(bm_nb.verts.new((x_out, y_pos, zc - nb_h * 0.5)))
+            top_verts.append(bm_nb.verts.new((x_out, y_pos, zc + nb_h * 0.5)))
+        for s in range(nb_segs):
+            u0 = s / nb_segs
+            u1 = (s + 1) / nb_segs
+            # Outward-facing quad normal (+X on stbd, -X on port)
+            f = bm_nb.faces.new((bot_verts[s], bot_verts[s + 1], top_verts[s + 1], top_verts[s]))
+            f.smooth = True
+            uvs = ((u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0))
+            for loop, uv in zip(f.loops, uvs):
+                loop[uv_layer].uv = uv
+        bmesh.ops.recalc_face_normals(bm_nb, faces=bm_nb.faces)
+        nb_mesh = bpy.data.meshes.new(f"JLNameboard_{side}")
+        bm_nb.to_mesh(nb_mesh)
+        bm_nb.free()
+        nb = bpy.data.objects.new(f"JLNameboard_{side}", nb_mesh)
         nb.data.materials.append(mats["transom_name"])
+        bpy.context.collection.objects.link(nb)
 
     # Stern nameplate flush on the raked transom / counter (right-side up, matching aft-rake slope!)
     nz = jl_sheer_z(JL_Y_MIN) + 0.10
